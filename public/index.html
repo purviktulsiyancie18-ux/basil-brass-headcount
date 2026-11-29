@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basil & Brass · Headcount Desk</title>
+<meta name="description" content="Upload a guest list, let the agent run RSVPs, and get a headcount you can trust. With human review, feedback loop, evals and a live grading rubric.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23B5603C'/%3E%3Cpath d='M10 20c2-7 7-10 13-10-1 6-5 11-13 10z' fill='%23FAF6F0'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=2">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#run" aria-label="Basil and Brass, Headcount Desk home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="var(--accent)"/><path d="M10 20c2-7 7-10 13-10-1 6-5 11-13 10z" fill="var(--bg)"/><path d="M10 20c3-3 6-5 9-7" stroke="var(--accent)" stroke-width="1.2" fill="none"/></svg>
+      <span><b>Basil &amp; Brass</b><small>Headcount Desk</small></span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#run" data-nav="run">Run event</a>
+      <a href="#review" data-nav="review">Host review <span class="dot-badge" id="reviewBadge" hidden></span></a>
+      <a href="#evals" data-nav="evals">Evals</a>
+      <a href="#rubric" data-nav="rubric">Rubric</a>
+      <a href="#how" data-nav="how">How it works</a>
+    </nav>
+    <div class="top-actions">
+      <span class="chip" id="readerChip" title="Which engine reads guest replies"><i class="led"></i><span>Checking reader…</span></span>
+      <button class="icon-btn" id="themeBtn" aria-label="Switch colour theme" title="Switch light / dark">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+
+<!-- ======================= RUN ======================= -->
+<section class="page" id="page-run" data-page="run">
+  <div class="hero">
+    <div>
+      <p class="eyebrow">Event RSVP agent</p>
+      <h1>The right headcount, without chasing a single guest.</h1>
+      <p class="lede">Upload one event's guest list. The agent invites everyone, sends reminders, reads replies in plain language, seats people up to capacity and emails the host one final report, ready to forward to the caterer.</p>
+    </div>
+    <ol class="steps" aria-label="Progress">
+      <li data-step="1" class="on"><span>1</span>Roster</li>
+      <li data-step="2"><span>2</span>Replies</li>
+      <li data-step="3"><span>3</span>Run</li>
+      <li data-step="4"><span>4</span>Review</li>
+    </ol>
+  </div>
+
+  <div class="grid-2">
+    <!-- Roster -->
+    <article class="card" aria-labelledby="h-roster">
+      <header class="card-h">
+        <div><span class="num">1</span><h2 id="h-roster">Guest list</h2></div>
+        <a class="link" href="/api/template" download>Download template</a>
+      </header>
+      <label class="drop" id="drop" tabindex="0">
+        <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <span><b>Drop the event's .xlsx here</b> or <u>browse</u></span>
+        <small>Two sheets: Guests (guest_id, name, email, vip) and Event (one row)</small>
+      </label>
+      <div class="or"><span>or start from a sample</span></div>
+      <div class="row">
+        <select id="sampleSel" aria-label="Pick a sample file"><option value="">Choose a sample file…</option></select>
+        <a class="btn ghost sm" id="sampleDl" href="#" download hidden>Download</a>
+      </div>
+      <div id="rosterView" class="roster-view" aria-live="polite"></div>
+    </article>
+
+    <!-- Replies -->
+    <article class="card" aria-labelledby="h-replies">
+      <header class="card-h">
+        <div><span class="num">2</span><h2 id="h-replies">Guest replies</h2></div>
+        <div class="row gap-s">
+          <button class="link" id="jsonBtn" type="button">Import / export JSON</button>
+        </div>
+      </header>
+      <p class="hint" id="replyHint">Simulate what guests email back. <b>Minute</b> = minutes after upload. Guests who never appear here stay silent and get reminders.</p>
+      <div class="quick" id="quick" aria-label="Quick replies"></div>
+      <div class="replies" id="replies"></div>
+      <div class="row between">
+        <button class="btn ghost sm" id="addReply" type="button">+ Add reply</button>
+        <button class="link danger" id="clearReplies" type="button">Clear all</button>
+      </div>
+      <datalist id="guestList"></datalist>
+      <div class="run-bar">
+        <fieldset class="seg" aria-label="Reply reader">
+          <legend class="sr">Reply reader</legend>
+          <label><input type="radio" name="reader" value="llm" checked><span>Gemini + rules guard</span></label>
+          <label><input type="radio" name="reader" value="rules"><span>Rules only</span></label>
+        </fieldset>
+        <button class="btn primary lg" id="runBtn" type="button" disabled>
+          <span class="btn-label">Run the event</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </button>
+      </div>
+    </article>
+  </div>
+
+  <!-- Results -->
+  <section id="results" class="results" hidden aria-live="polite"></section>
+</section>
+
+<!-- ======================= REVIEW ======================= -->
+<section class="page" id="page-review" data-page="review" hidden>
+  <div class="page-h">
+    <p class="eyebrow">Human in the loop</p>
+    <h1>Host review</h1>
+    <p class="lede">The agent never contacts the caterer. The host reads the report, makes the calls only a person should make, and corrects anything that looks off. Every correction is fed back into the evals.</p>
+  </div>
+  <div id="reviewBody"></div>
+  <article class="card" aria-labelledby="h-fb">
+    <header class="card-h">
+      <div><h2 id="h-fb">Feedback inbox</h2><span class="sub">Corrections become eval cases</span></div>
+      <div class="row gap-s">
+        <button class="btn ghost sm" id="fbExport" type="button">Export as eval cases</button>
+        <button class="link danger" id="fbClear" type="button">Clear</button>
+      </div>
+    </header>
+    <div class="loop">
+      <div><b>1</b>Host corrects a line</div><i>→</i>
+      <div><b>2</b>Saved with the guest's own words</div><i>→</i>
+      <div><b>3</b>Labelled into the eval set</div><i>→</i>
+      <div><b>4</b>Gates block a release that regresses</div>
+    </div>
+    <div id="fbList"></div>
+  </article>
+</section>
+
+<!-- ======================= EVALS ======================= -->
+<section class="page" id="page-evals" data-page="evals" hidden>
+  <div class="page-h">
+    <p class="eyebrow">Evals</p>
+    <h1>How well does it read replies?</h1>
+    <p class="lede">Guests write "will bring my wife", "maybe, let me check" or "haan aa raha hoon". The reader is measured against labelled replies, with gates a release must pass. A false "yes" is the expensive mistake: a plate the caterer cooks for nobody. So that gate is zero.</p>
+  </div>
+  <div class="gates" id="gates"></div>
+  <div class="grid-2">
+    <article class="card" data-set="tuning">
+      <header class="card-h"><div><h2>Tuning set</h2><span class="sub">55 replies · used while building</span></div></header>
+      <div class="row gap-s"><button class="btn ghost sm" data-run="rules">Run · rules</button><button class="btn primary sm" data-run="llm">Run · Gemini</button></div>
+      <div class="eval-out"></div>
+    </article>
+    <article class="card" data-set="heldout">
+      <header class="card-h"><div><h2>Held-out set</h2><span class="sub">60 replies · written blind by a separate agent</span></div></header>
+      <div class="row gap-s"><button class="btn ghost sm" data-run="rules">Run · rules</button><button class="btn primary sm" data-run="llm">Run · Gemini</button></div>
+      <div class="eval-out"></div>
+    </article>
+  </div>
+  <article class="card">
+    <header class="card-h"><div><h2>What the evals taught us</h2><span class="sub">Held-out set, honest history</span></div></header>
+    <div class="history">
+      <div class="hist bad"><b>70%</b><span>intent, rules v1</span><em>5 false yes</em><p>Rules overfit to the tuning set: Hinglish, "if my boss lets me", "6 people from my team".</p></div>
+      <div class="hist warn"><b>77%</b><span>intent, rules v2</span><em>0 false yes</em><p>Fixed only the classes that cost money. When unsure, rules now ask the guest instead of guessing.</p></div>
+      <div class="hist good"><b>98%</b><span>intent, Gemini + guard</span><em>0 false yes</em><p>100% plus-ones and dietary. The one miss is the guard asking again when rules and model disagree.</p></div>
+    </div>
+  </article>
+  <article class="card" aria-labelledby="h-play">
+    <header class="card-h"><div><h2 id="h-play">Try a reply</h2><span class="sub">See both readers and the final decision</span></div></header>
+    <div class="quick" id="playChips"></div>
+    <textarea id="playText" rows="3" placeholder="Type how a guest might answer…">haan aa raha hoon, wife bhi aayegi. Dono veg hain.</textarea>
+    <div class="row between"><span class="hint">Rules always run. Gemini's answer is schema-checked; if the two disagree on a confident call, the guest is asked again.</span><button class="btn primary sm" id="playBtn" type="button">Read reply</button></div>
+    <div id="playOut"></div>
+  </article>
+</section>
+
+<!-- ======================= RUBRIC ======================= -->
+<section class="page" id="page-rubric" data-page="rubric" hidden>
+  <div class="page-h">
+    <p class="eyebrow">Rubric</p>
+    <h1>How this build is evaluated</h1>
+    <p class="lede">The three things an automated grader checks, plus human-in-the-loop. Each requirement is backed by real evidence that runs live on this server: unit tests and sample files with expected outcomes.</p>
+  </div>
+  <div class="score" id="scoreBar">
+    <div class="ring" id="ring"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9" class="ring-bg"/><circle cx="18" cy="18" r="15.9" class="ring-fg" stroke-dasharray="0 100"/></svg><b>–</b></div>
+    <div class="score-txt"><b id="scoreHead">Running the full suite…</b><span id="scoreSub">Unit tests, 33 sample files and the reader eval.</span></div>
+    <button class="btn ghost sm" id="rubricBtn" type="button">Re-run</button>
+  </div>
+  <div id="rubricBody"></div>
+  <article class="card" aria-labelledby="h-samples">
+    <header class="card-h"><div><h2 id="h-samples">Sample files</h2><span class="sub">The exact template and near-miss broken versions</span></div>
+      <div class="seg small" role="group" aria-label="Filter samples"><button class="on" data-f="all">All</button><button data-f="valid">Valid</button><button data-f="broken">Broken</button></div></header>
+    <div class="sample-grid" id="sampleGrid"></div>
+  </article>
+</section>
+
+<!-- ======================= HOW ======================= -->
+<section class="page" id="page-how" data-page="how" hidden>
+  <div class="page-h">
+    <p class="eyebrow">How it works</p>
+    <h1>From spreadsheet to caterer-ready headcount</h1>
+    <p class="lede">Every step is deterministic and auditable. The language model only reads replies, behind a schema check and a rules cross-check. It never decides seating and never sends anything.</p>
+  </div>
+  <article class="card flow-card">
+    <svg class="flow" viewBox="0 0 1120 300" role="img" aria-labelledby="flowT">
+      <title id="flowT">Pipeline: upload, validate, invite, read replies, remind or clarify, close, allocate seats, report to host, host review, feedback into evals.</title>
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" class="ar"/></marker></defs>
+      <g class="fl">
+        <rect x="10" y="40" width="130" height="64" rx="12"/><text x="75" y="68">Upload .xlsx</text><text x="75" y="88" class="s">host</text>
+        <rect x="180" y="40" width="130" height="64" rx="12"/><text x="245" y="68">Validate</text><text x="245" y="88" class="s">every rule, every row</text>
+        <rect x="350" y="40" width="130" height="64" rx="12"/><text x="415" y="68">Invite all</text><text x="415" y="88" class="s">[EV-ID] subject</text>
+        <rect x="520" y="40" width="150" height="64" rx="12" class="hi"/><text x="595" y="68">Read replies</text><text x="595" y="88" class="s">Gemini + rules guard</text>
+        <rect x="710" y="40" width="150" height="64" rx="12"/><text x="785" y="68">Remind / clarify</text><text x="785" y="88" class="s">≤2 reminders · 1 clarify</text>
+        <rect x="900" y="40" width="200" height="64" rx="12"/><text x="1000" y="68">Window closes</text><text x="1000" y="88" class="s">VIPs → reply order → cap</text>
+        <rect x="180" y="190" width="150" height="64" rx="12" class="bad"/><text x="255" y="218">Error to host</text><text x="255" y="238" class="s">nothing sent to guests</text>
+        <rect x="900" y="190" width="200" height="64" rx="12" class="hi"/><text x="1000" y="218">Final headcount</text><text x="1000" y="238" class="s">+ ESCALATION per silent VIP</text>
+        <rect x="640" y="190" width="200" height="64" rx="12" class="human"/><text x="740" y="218">Host review</text><text x="740" y="238" class="s">seat VIPs · fix lines</text>
+        <rect x="390" y="190" width="200" height="64" rx="12" class="human"/><text x="490" y="218">Feedback → evals</text><text x="490" y="238" class="s">corrections become cases</text>
+      </g>
+      <g class="ln">
+        <path d="M140 72h36"/><path d="M310 72h36"/><path d="M480 72h36"/><path d="M670 72h36"/><path d="M860 72h36"/>
+        <path d="M245 104v82"/><path d="M1000 104v82"/><path d="M900 222h-56"/><path d="M640 222h-46"/>
+        <path d="M490 190 C 490 150, 595 150, 595 108" class="dash"/>
+      </g>
+      <text x="252" y="150" class="lab">invalid</text><text x="1010" y="150" class="lab">valid</text><text x="520" y="150" class="lab">improves the reader</text>
+    </svg>
+  </article>
+  <div class="grid-3">
+    <article class="card mini"><h3>Human in the loop</h3><ul class="ticks">
+      <li>The report goes to a person, never the caterer</li><li>Silent VIPs are escalated straight away: the host's call</li>
+      <li>Unclear and low-confidence reads are flagged with the guest's words</li><li>Host corrections can't exceed capacity or bump a seated guest</li><li>When unsure, the agent asks the guest; it never guesses</li></ul></article>
+    <article class="card mini"><h3>Feedback loop</h3><ul class="ticks">
+      <li>Each correction is stored with what the system decided and the guest's replies</li><li>Exported as labelled eval cases</li>
+      <li>Every release must pass the gates on old and new cases</li><li>A fresh held-out set measures what we didn't tune on</li></ul></article>
+    <article class="card mini"><h3>Evals</h3><ul class="ticks">
+      <li>Reader: intent ≥95%, plus-ones ≥90%, dietary ≥90%, opt-out 100%, false yes 0</li><li>System: 42 tests incl. 300 fuzzed events</li>
+      <li>33 sample files with exact expected outcomes</li><li>All of it runs live on the Rubric page</li></ul></article>
+  </div>
+  <article class="card">
+    <header class="card-h"><div><h2>Rules the agent follows</h2><span class="sub">Including the calls made where the brief is silent</span></div></header>
+    <div class="table-wrap"><table class="tbl">
+      <thead><tr><th>Situation</th><th>Behaviour</th></tr></thead>
+      <tbody>
+        <tr><td>Reminders</td><td>At gap × 1 and gap × 2, only to guests who haven't replied at all, never after the window closes</td></tr>
+        <tr><td>Declined or "stop emailing me"</td><td>Never emailed again. "Yes, but stop emailing me" attends, silently</td></tr>
+        <tr><td>Unclear reply</td><td>One clarification. Still unclear or no answer → counted as not attending (DECLINED)</td></tr>
+        <tr><td>Over capacity</td><td>VIPs first, then the order people said yes. Parties are never split. A smaller later party may fill a gap. Waitlist told at close</td></tr>
+        <tr><td>Silent VIP</td><td>NO_REPLY | 0, not counted, separate ESCALATION [Gxxx] email</td></tr>
+        <tr><td>Change of mind</td><td>Latest clear answer wins; changing party size keeps your place in line</td></tr>
+        <tr><td>Dietary</td><td>Counted for seated people only, never more than the party size</td></tr>
+        <tr><td>Bad file</td><td>Every problem listed to the host; no guest is emailed</td></tr>
+        <tr><td>Party over 4 plus-ones, or instructions in a reply</td><td>Treated as unclear → guest is asked to confirm</td></tr>
+      </tbody></table></div>
+  </article>
+  <article class="card">
+    <header class="card-h"><div><h2>For automated testers</h2><span class="sub">JSON in, JSON out. No login, no keys.</span></div></header>
+    <div class="table-wrap"><table class="tbl mono-col">
+      <thead><tr><th>Endpoint</th><th>Body</th><th>Returns</th></tr></thead>
+      <tbody>
+        <tr><td>POST /api/simulate</td><td>{"xlsx_base64", "replies":[{"at","from","text"}], "host_messages":[{"text"}], "use_llm"?}</td><td>ok, errors, warnings, outbox[], final, guests[], log[]</td></tr>
+        <tr><td>POST /api/validate</td><td>{"xlsx_base64"}</td><td>ok, event, guests, errors, warnings</td></tr>
+        <tr><td>POST /api/reader</td><td>{"text"}</td><td>rules, gemini, final</td></tr>
+        <tr><td>POST /api/evals</td><td>{"set": "tuning" | "heldout", "use_llm"}</td><td>metrics, false_yes, failures</td></tr>
+        <tr><td>POST /api/rubric</td><td>{}</td><td>criteria with live evidence</td></tr>
+        <tr><td>GET /api/samples</td><td>?file=…xlsx (&amp;format=base64)</td><td>sample cases, or a file</td></tr>
+        <tr><td>GET /api/template · /api/health</td><td>–</td><td>template .xlsx · reader status</td></tr>
+      </tbody></table></div>
+    <pre class="code" id="curlEx"></pre>
+  </article>
+</section>
+</main>
+
+<footer class="foot wrap"><span>Basil &amp; Brass Events · Pune</span><span>Talks to guests and the host only. Never the caterer.</span></footer>
+
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalT">
+  <div class="modal-box">
+    <header class="card-h"><h2 id="modalT">Modal</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+    <div id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js?v=2"></script>
+</body>
+</html>

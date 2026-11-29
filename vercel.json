@@ -1,0 +1,9 @@
+{
+  "outputDirectory": "public",
+  "functions": {
+    "api/*.py": {
+      "maxDuration": 60,
+      "includeFiles": "{*.py,*.xlsx,evals/**,samples/**,tests/**}"
+    }
+  }
+}

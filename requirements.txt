@@ -1,0 +1,2 @@
+openpyxl>=3.1
+google-genai>=1.0  # optional: LLM reply reader when GEMINI_API_KEY is set

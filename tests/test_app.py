@@ -1,0 +1,387 @@
+"""End-to-end and edge-case tests. Run: .venv/bin/python -m unittest discover -s tests -v"""
+import io
+import random
+import sys
+import unittest
+from pathlib import Path
+
+import openpyxl
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import app  # noqa: E402
+import engine  # noqa: E402
+import llm  # noqa: E402
+
+_prev = None
+
+
+def setUpModule():  # system tests check the pipeline, not the model; reader quality lives in evals/
+    global _prev
+    _prev = llm.set_enabled(False)
+
+
+def tearDownModule():
+    llm.set_enabled(_prev)
+
+HDR_G = ["guest_id", "name", "email", "vip"]
+HDR_E = ["event_id", "event_name", "venue_capacity", "host_email", "reminder_gap_minutes", "rsvp_window_minutes"]
+EVENT = ["EV-01", "Annual Client Dinner", 60, "host@example.com", 15, 45]
+
+
+def xlsx(guests=None, event=None, gname="Guests", ename="Event", ghdr=HDR_G, ehdr=HDR_E, drop=()):
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    if "guests" not in drop:
+        ws = wb.create_sheet(gname)
+        ws.append(ghdr)
+        for g in guests if guests is not None else [["G001", "Neha Joshi", "neha.joshi@example.com", "Yes"]]:
+            ws.append(g)
+    if "event" not in drop:
+        ws = wb.create_sheet(ename)
+        ws.append(ehdr)
+        if event is not False:
+            ws.append(event or EVENT)
+    if not wb.worksheets:
+        wb.create_sheet("Other")
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def guests(n, vip=()):
+    return [[f"G{i:03d}", f"Guest {i}", f"g{i}@example.com", "Yes" if i in vip else "No"] for i in range(1, n + 1)]
+
+
+def ev(cap=60, gap=15, win=45, eid="EV-01"):
+    return [eid, "Annual Client Dinner", cap, "host@example.com", gap, win]
+
+
+def mails(out, kind=None, to=None):
+    return [m for m in out["outbox"] if (kind is None or m["kind"] == kind) and (to is None or m["to"] == to)]
+
+
+def final(out):
+    f = [m for m in out["outbox"] if m["subject"].endswith("Final headcount")]
+    assert len(f) == 1, f
+    body = f[0]["body"]
+    lines = {l.split(" | ")[0]: (l.split(" | ")[1], int(l.split(" | ")[2])) for l in body.splitlines() if l.count(" | ") == 2}
+    return lines, body
+
+
+class Sample(unittest.TestCase):
+    def test_provided_template_runs(self):
+        out = app.simulate((ROOT / "sample.xlsx").read_bytes(),
+                           [{"at": 5, "from": "neha.joshi@example.com", "text": "Yes, will bring my wife. She's vegetarian."}])
+        lines, body = final(out)
+        self.assertEqual(lines, {"G001": ("ATTENDING", 2)})
+        self.assertIn("Total headcount: 2", body)
+        self.assertIn("vegetarian: 1", body)
+        self.assertIn("G001 | ATTENDING | 2", body.splitlines())
+
+    def test_provided_template_vip_silent(self):
+        out = app.simulate((ROOT / "sample.xlsx").read_bytes())
+        lines, body = final(out)
+        self.assertEqual(lines["G001"], ("NO_REPLY", 0))
+        esc = mails(out, "escalation")
+        self.assertEqual([m["subject"] for m in esc], ["[EV-01] ESCALATION [G001]"])
+        self.assertEqual(esc[0]["to"], "host@example.com")
+        self.assertLessEqual(out["outbox"].index(esc[0]), out["outbox"].index(mails(out, "final")[0]))
+
+
+class Flow(unittest.TestCase):
+    def test_reminders_max_two_then_stop(self):
+        out = app.simulate(xlsx(guests(1), ev(gap=10, win=100)))
+        self.assertEqual([m["at"] for m in mails(out, "reminder")], [10, 20])
+
+    def test_reminder_not_after_close(self):
+        out = app.simulate(xlsx(guests(1), ev(gap=30, win=45)))
+        self.assertEqual(len(mails(out, "reminder")), 1)
+        out = app.simulate(xlsx(guests(1), ev(gap=50, win=45)))
+        self.assertEqual(len(mails(out, "reminder")), 0)
+        self.assertTrue(any("no reminders" in w for w in out["warnings"]))
+
+    def test_replied_guest_gets_no_reminder(self):
+        out = app.simulate(xlsx(guests(2)), [{"at": 1, "from": "g1@example.com", "text": "yes"}])
+        self.assertEqual({m["to"] for m in mails(out, "reminder")}, {"g2@example.com"})
+
+    def test_declined_never_emailed_again(self):
+        out = app.simulate(xlsx(guests(2), ev(cap=1)), [
+            {"at": 1, "from": "g1@example.com", "text": "Sorry, can't make it"},
+            {"at": 2, "from": "g1@example.com", "text": "maybe actually?"},
+            {"at": 3, "from": "g2@example.com", "text": "Yes"}])
+        self.assertEqual([m["kind"] for m in mails(out, to="g1@example.com")], ["invite"])
+        self.assertEqual(final(out)[0]["G001"], ("DECLINED", 0))
+
+    def test_optout_never_emailed_again(self):
+        out = app.simulate(xlsx(guests(1)), [{"at": 1, "from": "g1@example.com", "text": "Please stop emailing me"}])
+        self.assertEqual([m["kind"] for m in mails(out, to="g1@example.com")], ["invite"])
+        self.assertEqual(final(out)[0]["G001"], ("DECLINED", 0))
+
+    def test_yes_with_optout_attends_but_gets_no_mail(self):
+        out = app.simulate(xlsx(guests(2), ev(cap=1)), [
+            {"at": 1, "from": "g2@example.com", "text": "Yes"},
+            {"at": 2, "from": "g1@example.com", "text": "Yes I'll come, stop sending me emails"}])
+        self.assertEqual(final(out)[0]["G001"], ("WAITLISTED", 0))
+        self.assertEqual([m["kind"] for m in mails(out, to="g1@example.com")], ["invite"])
+
+    def test_maybe_then_yes(self):
+        out = app.simulate(xlsx(guests(1)), [
+            {"at": 1, "from": "g1@example.com", "text": "maybe, let me check"},
+            {"at": 20, "from": "g1@example.com", "text": "Yes, with my wife"}])
+        self.assertEqual(len(mails(out, "clarify")), 1)
+        self.assertEqual(len(mails(out, "reminder")), 0)
+        self.assertEqual(final(out)[0]["G001"], ("ATTENDING", 2))
+
+    def test_maybe_twice_counts_not_attending_one_clarify_only(self):
+        out = app.simulate(xlsx(guests(1)), [
+            {"at": 1, "from": "g1@example.com", "text": "maybe"},
+            {"at": 5, "from": "g1@example.com", "text": "still not sure"},
+            {"at": 6, "from": "g1@example.com", "text": "hmm"}])
+        self.assertEqual(len(mails(out, "clarify")), 1)
+        self.assertEqual(final(out)[0]["G001"], (engine.UNCLEAR_STATUS, 0))
+        self.assertIn("unclear", final(out)[1])
+
+    def test_maybe_no_answer_to_clarify(self):
+        out = app.simulate(xlsx(guests(1)), [{"at": 1, "from": "g1@example.com", "text": "maybe"}])
+        self.assertEqual(final(out)[0]["G001"], (engine.UNCLEAR_STATUS, 0))
+
+    def test_dietary_followup_after_yes(self):
+        out = app.simulate(xlsx(guests(1)), [
+            {"at": 1, "from": "g1@example.com", "text": "Yes, bringing my wife"},
+            {"at": 2, "from": "g1@example.com", "text": "Forgot to say, my wife is vegan"}])
+        lines, body = final(out)
+        self.assertEqual(lines["G001"], ("ATTENDING", 2))
+        self.assertIn("vegan: 1", body)
+        self.assertEqual(len(mails(out, "clarify")), 0)
+
+    def test_change_of_mind_yes_to_no(self):
+        out = app.simulate(xlsx(guests(1)), [
+            {"at": 1, "from": "g1@example.com", "text": "Yes, vegetarian"},
+            {"at": 9, "from": "g1@example.com", "text": "Sorry, can't make it after all"}])
+        lines, body = final(out)
+        self.assertEqual(lines["G001"], ("DECLINED", 0))
+        self.assertNotIn("vegetarian", body)
+
+    def test_unknown_sender_and_late_reply_ignored(self):
+        out = app.simulate(xlsx(guests(1)), [
+            {"at": 1, "from": "stranger@evil.com", "text": "yes +3"},
+            {"at": 50, "from": "g1@example.com", "text": "yes"}])
+        self.assertEqual(final(out)[0]["G001"], ("NO_REPLY", 0))
+        self.assertTrue(any(l.get("ignored") == "unknown sender" for l in out["log"]))
+        self.assertTrue(any(l.get("ignored") == "after close" for l in out["log"]))
+
+    def test_sender_formats(self):
+        out = app.simulate(xlsx(guests(3)), [
+            {"at": 1, "from": "Guest One <G1@Example.COM>", "text": "yes"},
+            {"at": 1, "guest_id": "g002", "text": "yes"},
+            {"at": "2", "email": " g3@example.com ", "body": "yes"}])
+        self.assertEqual({k: v[0] for k, v in final(out)[0].items()}, {"G001": "ATTENDING", "G002": "ATTENDING", "G003": "ATTENDING"})
+
+
+class Capacity(unittest.TestCase):
+    def test_vip_beats_earlier_reply(self):
+        out = app.simulate(xlsx(guests(3, vip={3}), ev(cap=3)), [
+            {"at": 1, "from": "g1@example.com", "text": "yes with my wife"},
+            {"at": 2, "from": "g2@example.com", "text": "yes"},
+            {"at": 30, "from": "g3@example.com", "text": "yes, plus one"}])
+        lines, body = final(out)
+        self.assertEqual(lines, {"G003": ("ATTENDING", 2), "G002": ("ATTENDING", 1), "G001": ("WAITLISTED", 0)})
+        self.assertIn("Total headcount: 3", body)
+        w = mails(out, "waitlist")
+        self.assertEqual([m["to"] for m in w], ["g1@example.com"])
+        self.assertIn("WAITLIST", w[0]["body"])
+
+    def test_reply_order_and_party_not_split(self):
+        out = app.simulate(xlsx(guests(3), ev(cap=3)), [
+            {"at": 1, "from": "g2@example.com", "text": "yes"},
+            {"at": 2, "from": "g1@example.com", "text": "yes, family of 3"},
+            {"at": 3, "from": "g3@example.com", "text": "yes"}])
+        lines, _ = final(out)
+        self.assertEqual(lines, {"G001": ("WAITLISTED", 0), "G002": ("ATTENDING", 1), "G003": ("ATTENDING", 1)})
+
+    def test_vips_alone_exceed_capacity(self):
+        out = app.simulate(xlsx(guests(3, vip={1, 2, 3}), ev(cap=2)),
+                           [{"at": i, "from": f"g{i}@example.com", "text": "yes"} for i in (3, 1, 2)])
+        lines, body = final(out)
+        self.assertEqual(lines["G003"], ("WAITLISTED", 0))
+        self.assertIn("Total headcount: 2", body)
+
+    def test_dietary_only_counts_seated(self):
+        out = app.simulate(xlsx(guests(2), ev(cap=1)), [
+            {"at": 1, "from": "g1@example.com", "text": "yes, vegan"},
+            {"at": 2, "from": "g2@example.com", "text": "yes, jain"}])
+        body = final(out)[1]
+        self.assertIn("vegan: 1", body)
+        self.assertNotIn("jain", body)
+
+    def test_exact_fill(self):
+        out = app.simulate(xlsx(guests(2), ev(cap=4)), [
+            {"at": 1, "from": "g1@example.com", "text": "yes +1"},
+            {"at": 2, "from": "g2@example.com", "text": "yes +1"}])
+        self.assertIn("Total headcount: 4", final(out)[1])
+        self.assertEqual(mails(out, "waitlist"), [])
+
+
+class HostLoop(unittest.TestCase):
+    def setUp(self):
+        engine.FEEDBACK = Path(app.__file__).parent / "feedback" / "test_corrections.jsonl"
+
+    def tearDown(self):
+        if engine.FEEDBACK.exists():
+            engine.FEEDBACK.unlink()
+
+    def test_host_seats_escalated_vip(self):
+        e, _ = app.start(xlsx(guests(2, vip={1}), ev(cap=3)))
+        e.receive("g2@example.com", "yes", 1)
+        e.advance(45)
+        r = e.receive("host@example.com", "Please seat her\nG001 | ATTENDING | 2", 50)
+        self.assertTrue(r["ok"])
+        rev = [m for m in e.outbox if m["subject"] == "[EV-01] Final headcount (revised)"]
+        self.assertEqual(len(rev), 1)
+        self.assertIn("G001 | ATTENDING | 2", rev[0]["body"])
+        self.assertIn("Total headcount: 3", rev[0]["body"])
+
+    def test_host_override_over_capacity_rejected(self):
+        e, _ = app.start(xlsx(guests(2, vip={1}), ev(cap=2)))
+        e.receive("g2@example.com", "yes", 1)
+        e.advance(45)
+        r = e.receive("host@example.com", "G001 | ATTENDING | 2", 50)
+        self.assertFalse(r["ok"])
+        self.assertEqual(len([m for m in e.outbox if "Final headcount" in m["subject"]]), 1)
+
+    def test_host_frees_seat_waitlisted_promoted(self):
+        e, _ = app.start(xlsx(guests(2), ev(cap=1)))
+        e.receive("g1@example.com", "yes", 1)
+        e.receive("g2@example.com", "yes", 2)
+        e.advance(45)
+        self.assertTrue(e.receive("host@example.com", "G001 | DECLINED | 0", 50)["ok"])
+        self.assertEqual([m["to"] for m in e.outbox if m["kind"] == "seat_opened"], ["g2@example.com"])
+        self.assertIn("G002 | ATTENDING | 1", e.outbox[-2]["body"])
+
+    def test_host_garbage_gets_help(self):
+        e, _ = app.start(xlsx(guests(1)))
+        r = e.receive("host@example.com", "what's happening?", 5)
+        self.assertFalse(r["ok"])
+        self.assertTrue(e.outbox[-1]["subject"].startswith("[EV-01]"))
+
+
+class BadInput(unittest.TestCase):
+    def assertRejected(self, data, needle, host_told=True):
+        out = app.simulate(data, [{"at": 1, "from": "g1@example.com", "text": "yes"}])
+        self.assertFalse(out["ok"])
+        self.assertTrue(any(needle.lower() in e.lower() for e in out["errors"]), out["errors"])
+        self.assertFalse(any(m["to"] != "host@example.com" for m in out["outbox"]), "a guest was emailed")
+        self.assertEqual(len(out["outbox"]), 1 if host_told else 0)
+        for m in out["outbox"]:
+            self.assertTrue(m["subject"].startswith("["))
+            self.assertIn(needle.lower(), m["body"].lower())
+
+    def test_missing_guest_sheet(self):
+        self.assertRejected(xlsx(drop=("guests",)), "Missing sheet 'Guests'")
+
+    def test_missing_event_sheet(self):
+        self.assertRejected(xlsx(drop=("event",)), "Missing sheet 'Event'", host_told=False)
+
+    def test_empty_guest_list(self):
+        self.assertRejected(xlsx([]), "guest list is empty")
+
+    def test_guest_no_email(self):
+        self.assertRejected(xlsx([["G001", "A", "", "No"], ["G002", "B", "b@x.com", "No"]]), "missing email")
+
+    def test_guest_bad_email(self):
+        self.assertRejected(xlsx([["G001", "A", "not-an-email", "No"]]), "not a valid email")
+
+    def test_no_host_email(self):
+        self.assertRejected(xlsx(event=["EV-01", "D", 60, "", 15, 45]), "missing host_email", host_told=False)
+
+    def test_bad_host_email(self):
+        self.assertRejected(xlsx(event=["EV-01", "D", 60, "host at example", 15, 45]), "host_email", host_told=False)
+
+    def test_no_event_row(self):
+        self.assertRejected(xlsx(event=False), "no event row", host_told=False)
+
+    def test_missing_event_id(self):
+        self.assertRejected(xlsx(event=["", "D", 60, "host@example.com", 15, 45]), "event_id")
+
+    def test_duplicate_ids_and_emails(self):
+        self.assertRejected(xlsx([["G001", "A", "a@x.com", "No"], ["G001", "B", "b@x.com", "No"]]), "duplicate guest_id")
+        self.assertRejected(xlsx([["G001", "A", "a@x.com", "No"], ["G002", "B", "A@x.com", "No"]]), "also used by")
+
+    def test_bad_numbers(self):
+        for cap in (0, -5, "sixty", None, 10.5):
+            self.assertRejected(xlsx(event=["EV-01", "D", cap, "host@example.com", 15, 45]), "venue_capacity")
+        self.assertRejected(xlsx(event=["EV-01", "D", 60, "host@example.com", 0, 45]), "reminder_gap_minutes")
+        self.assertRejected(xlsx(event=["EV-01", "D", 60, "host@example.com", 15, "soon"]), "rsvp_window_minutes")
+
+    def test_bad_vip(self):
+        self.assertRejected(xlsx([["G001", "A", "a@x.com", "perhaps"]]), "vip must be")
+
+    def test_missing_column(self):
+        self.assertRejected(xlsx(ghdr=["guest_id", "name", "vip"]), "missing column")
+
+    def test_not_excel(self):
+        for data in (b"", b"hello,world\n1,2", b"PK\x03\x04garbage", (ROOT / "app.py").read_bytes()):
+            out = app.simulate(data)
+            self.assertFalse(out["ok"])
+            self.assertEqual(out["outbox"], [])
+
+    def test_bad_replies_do_not_crash(self):
+        out = app.simulate(xlsx(), [{"at": "soon", "from": "x"}])
+        self.assertTrue(out["ok"])
+        out = app.simulate(xlsx(), [{"at": 1, "from": None, "text": None}, {"at": -5, "from": "neha.joshi@example.com", "text": "yes"}])
+        self.assertEqual(final(out)[0]["G001"], ("ATTENDING", 1))
+
+
+class Tolerant(unittest.TestCase):
+    def test_messy_but_valid(self):
+        data = xlsx([["G001", "  Neha ", " NEHA@Example.com ", "yes"], [None, None, None, None], ["G002", None, "b@x.com", "N"], [2, "Num ID", "c@x.com", True]],
+                    ["EV-07", "Dinner", "60", "Host@Example.com", "15", "45"], gname=" guests ", ename="EVENT",
+                    ghdr=["Guest ID", "Name", "Email", "VIP", "notes"], ehdr=[h.upper() for h in HDR_E])
+        out = app.simulate(data, [{"at": 1, "from": "neha@example.com", "text": "yes"}])
+        self.assertTrue(out["ok"], out["errors"])
+        lines, _ = final(out)
+        self.assertEqual(set(lines), {"G001", "G002", "2"})
+        self.assertTrue(all(m["subject"].startswith("[EV-07]") for m in out["outbox"]))
+
+
+class Invariants(unittest.TestCase):
+    """Random rosters and replies; properties that must hold for every run."""
+    TEXTS = ["yes", "no", "maybe", "yes +1", "yes with my wife and two kids, vegetarian", "stop emailing me",
+             "not sure", "", "who else?", "can't make it", "Yes, family of 3, jain", "yes bringing 9 friends", "ok"]
+
+    def test_fuzz(self):
+        rnd = random.Random(7)
+        for run in range(300):
+            n = rnd.randint(1, 30)
+            gap, win = rnd.choice([1, 5, 15, 30, 60]), rnd.choice([10, 45, 90, 120])
+            data = xlsx(guests(n, vip=set(rnd.sample(range(1, n + 1), rnd.randint(0, n)))), ev(cap=rnd.randint(1, 40), gap=gap, win=win, eid=f"EV-{run}"))
+            replies = [{"at": rnd.uniform(0, win + 10), "from": f"g{rnd.randint(1, n + 2)}@example.com", "text": rnd.choice(self.TEXTS)}
+                       for _ in range(rnd.randint(0, 3 * n))]
+            out = app.simulate(data, replies)
+            tag = f"[EV-{run}]"
+            lines, body = final(out)
+            total = int(body.split("Total headcount: ")[1].split()[0])
+            self.assertEqual(total, sum(c for _, c in lines.values()))
+            self.assertLessEqual(total, int(body.split("Venue capacity: ")[1].split()[0]))
+            self.assertEqual(len(lines), n)
+            recipients = {f"g{i}@example.com" for i in range(1, n + 1)} | {"host@example.com"}
+            for m in out["outbox"]:
+                self.assertTrue(m["subject"].startswith(tag), m["subject"])
+                self.assertIn(m["to"], recipients)  # nobody else, ever (no caterer)
+            for g in out["guests"]:
+                sent = [m for m in out["outbox"] if m["to"] == g["email"]]
+                self.assertLessEqual(sum(m["kind"] == "reminder" for m in sent), 2)
+                self.assertLessEqual(sum(m["kind"] == "clarify" for m in sent), 1)
+                self.assertEqual(sum(m["kind"] == "invite" for m in sent), 1)
+                if g["status"] == "NO_REPLY" and g["vip"]:
+                    self.assertIn(f"{tag} ESCALATION [{g['guest_id']}]", [m["subject"] for m in out["outbox"]])
+                # after a decline or opt-out, silence
+                stop_at = next((l["at"] for l in out["log"] if l.get("guest_id") == g["guest_id"] and l.get("parsed", {}).get("intent") == "no"
+                                or (l.get("guest_id") == g["guest_id"] and l.get("parsed", {}).get("optout"))), None)
+                if stop_at is not None:
+                    self.assertEqual([m for m in sent if m["at"] > stop_at], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

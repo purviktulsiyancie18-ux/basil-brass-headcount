@@ -1,0 +1,1216 @@
+[
+ {
+  "id": "01a",
+  "title": "Provided template - VIP says yes with wife (vegetarian)",
+  "file": "01_template_exact.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 5,
+    "from": "neha.joshi@example.com",
+    "text": "Yes! Will bring my wife, she is vegetarian"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "ATTENDING",
+     2
+    ]
+   },
+   "total": 2,
+   "dietary": {
+    "vegetarian": 1
+   },
+   "escalations": [],
+   "reminders": 0
+  }
+ },
+ {
+  "id": "01b",
+  "title": "Provided template - VIP never replies",
+  "file": "01_template_exact.xlsx",
+  "kind": "valid",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "NO_REPLY",
+     0
+    ]
+   },
+   "total": 0,
+   "escalations": [
+    "G001"
+   ],
+   "reminders": 2
+  }
+ },
+ {
+  "id": "01c",
+  "title": "Provided template - maybe, then clear yes after clarification",
+  "file": "01_template_exact.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 3,
+    "from": "neha.joshi@example.com",
+    "text": "maybe, let me check"
+   },
+   {
+    "at": 20,
+    "from": "neha.joshi@example.com",
+    "text": "Yes, coming alone. I'm Jain."
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "ATTENDING",
+     1
+    ]
+   },
+   "total": 1,
+   "dietary": {
+    "jain": 1
+   },
+   "clarifications": 1,
+   "reminders": 0
+  }
+ },
+ {
+  "id": "01d",
+  "title": "Provided template - maybe twice, counted as not attending",
+  "file": "01_template_exact.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 3,
+    "from": "neha.joshi@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 20,
+    "from": "neha.joshi@example.com",
+    "text": "still not sure, will let you know"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "DECLINED",
+     0
+    ]
+   },
+   "total": 0,
+   "clarifications": 1,
+   "escalations": []
+  }
+ },
+ {
+  "id": "01e",
+  "title": "Provided template - asks to be left alone",
+  "file": "01_template_exact.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 2,
+    "from": "neha.joshi@example.com",
+    "text": "Please stop emailing me"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "DECLINED",
+     0
+    ]
+   },
+   "total": 0,
+   "emails_to_guest": {
+    "G001": 1
+   }
+  }
+ },
+ {
+  "id": "02",
+  "title": "12 guests, mixed natural replies",
+  "file": "02_dinner_12_mixed.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 1,
+    "from": "kabir.iyer3@example.com",
+    "text": "Yes, coming with my husband and two kids."
+   },
+   {
+    "at": 2,
+    "from": "ananya.gupta4@example.com",
+    "text": "Sorry, can't make it"
+   },
+   {
+    "at": 3,
+    "from": "rohan.patil5@example.com",
+    "text": "Attending +1. Both vegetarian."
+   },
+   {
+    "at": 4,
+    "from": "isha.kulkarni6@example.com",
+    "text": "Count me in, just me. Gluten free please."
+   },
+   {
+    "at": 6,
+    "from": "vikram.nair7@example.com",
+    "text": "maybe, let me check"
+   },
+   {
+    "at": 8,
+    "from": "meera.joshi8@example.com",
+    "text": "Yes, family of 4"
+   },
+   {
+    "at": 9,
+    "from": "arjun.deshpande9@example.com",
+    "text": "Yes +2"
+   },
+   {
+    "at": 12,
+    "from": "sneha.sharma10@example.com",
+    "text": "Yes!"
+   },
+   {
+    "at": 30,
+    "from": "aarav.rao1@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 15,
+    "from": "nikhil.rao11@example.com",
+    "text": "unsubscribe"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "ATTENDING",
+     2
+    ],
+    "G002": [
+     "NO_REPLY",
+     0
+    ],
+    "G003": [
+     "ATTENDING",
+     4
+    ],
+    "G004": [
+     "DECLINED",
+     0
+    ],
+    "G005": [
+     "ATTENDING",
+     2
+    ],
+    "G006": [
+     "ATTENDING",
+     1
+    ],
+    "G007": [
+     "DECLINED",
+     0
+    ],
+    "G008": [
+     "ATTENDING",
+     4
+    ],
+    "G009": [
+     "WAITLISTED",
+     0
+    ],
+    "G010": [
+     "ATTENDING",
+     1
+    ],
+    "G011": [
+     "DECLINED",
+     0
+    ],
+    "G012": [
+     "NO_REPLY",
+     0
+    ]
+   },
+   "total": 14,
+   "escalations": [
+    "G002"
+   ],
+   "waitlisted": [
+    "G009"
+   ],
+   "dietary": {
+    "vegetarian": 2,
+    "gluten-free": 1
+   }
+  }
+ },
+ {
+  "id": "03",
+  "title": "Capacity 6: late VIP takes a seat, last two repliers waitlisted",
+  "file": "03_overflow_vip_late.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 1,
+    "from": "aarav.rao1@example.com",
+    "text": "yes with my wife"
+   },
+   {
+    "at": 2,
+    "from": "diya.mehta2@example.com",
+    "text": "yes"
+   },
+   {
+    "at": 3,
+    "from": "kabir.iyer3@example.com",
+    "text": "yes +1"
+   },
+   {
+    "at": 4,
+    "from": "ananya.gupta4@example.com",
+    "text": "yes"
+   },
+   {
+    "at": 5,
+    "from": "rohan.patil5@example.com",
+    "text": "yes"
+   },
+   {
+    "at": 50,
+    "from": "meera.joshi8@example.com",
+    "text": "Yes, I'll be there"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "ATTENDING",
+     2
+    ],
+    "G002": [
+     "ATTENDING",
+     1
+    ],
+    "G003": [
+     "ATTENDING",
+     2
+    ],
+    "G004": [
+     "WAITLISTED",
+     0
+    ],
+    "G005": [
+     "WAITLISTED",
+     0
+    ],
+    "G008": [
+     "ATTENDING",
+     1
+    ]
+   },
+   "total": 6,
+   "waitlisted": [
+    "G004",
+    "G005"
+   ]
+  }
+ },
+ {
+  "id": "04",
+  "title": "120 guests, capacity 100, random replies (scale)",
+  "file": "04_offsite_120.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 72,
+    "from": "aarav.rao1@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 76,
+    "from": "diya.mehta2@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 66,
+    "from": "kabir.iyer3@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 24,
+    "from": "ananya.gupta4@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 19,
+    "from": "rohan.patil5@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 89,
+    "from": "isha.kulkarni6@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 51,
+    "from": "vikram.nair7@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 79,
+    "from": "meera.joshi8@example.com",
+    "text": "Sorry, can't make it"
+   },
+   {
+    "at": 68,
+    "from": "arjun.deshpande9@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 25,
+    "from": "sneha.sharma10@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 100,
+    "from": "nikhil.rao11@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 76,
+    "from": "pooja.mehta12@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 82,
+    "from": "rahul.iyer13@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 85,
+    "from": "kavya.gupta14@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 36,
+    "from": "siddharth.patil15@example.com",
+    "text": "Will not be able to attend"
+   },
+   {
+    "at": 91,
+    "from": "riya.joshi18@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 30,
+    "from": "karan.deshpande19@example.com",
+    "text": "Please remove me from this list"
+   },
+   {
+    "at": 9,
+    "from": "neha.sharma20@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 38,
+    "from": "aarav.rao21@example.com",
+    "text": "Will not be able to attend"
+   },
+   {
+    "at": 3,
+    "from": "diya.mehta22@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 7,
+    "from": "kabir.iyer23@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 91,
+    "from": "ananya.gupta24@example.com",
+    "text": "Will not be able to attend"
+   },
+   {
+    "at": 73,
+    "from": "rohan.patil25@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 35,
+    "from": "isha.kulkarni26@example.com",
+    "text": "Count me in, Jain"
+   },
+   {
+    "at": 43,
+    "from": "vikram.nair27@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 16,
+    "from": "arjun.deshpande29@example.com",
+    "text": "Sorry, can't make it"
+   },
+   {
+    "at": 13,
+    "from": "sneha.sharma30@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 63,
+    "from": "nikhil.rao31@example.com",
+    "text": "Sorry, can't make it"
+   },
+   {
+    "at": 25,
+    "from": "pooja.mehta32@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 94,
+    "from": "rahul.iyer33@example.com",
+    "text": "Sorry, can't make it"
+   },
+   {
+    "at": 50,
+    "from": "kavya.gupta34@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 28,
+    "from": "siddharth.patil35@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 76,
+    "from": "tara.kulkarni36@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 24,
+    "from": "riya.joshi38@example.com",
+    "text": "Will not be able to attend"
+   },
+   {
+    "at": 74,
+    "from": "neha.sharma40@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 19,
+    "from": "aarav.rao41@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 2,
+    "from": "diya.mehta42@example.com",
+    "text": "Count me in, Jain"
+   },
+   {
+    "at": 50,
+    "from": "kabir.iyer43@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 27,
+    "from": "ananya.gupta44@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 48,
+    "from": "rohan.patil45@example.com",
+    "text": "Count me in, Jain"
+   },
+   {
+    "at": 17,
+    "from": "isha.kulkarni46@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 18,
+    "from": "vikram.nair47@example.com",
+    "text": "Will not be able to attend"
+   },
+   {
+    "at": 20,
+    "from": "meera.joshi48@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 32,
+    "from": "sneha.sharma50@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 81,
+    "from": "nikhil.rao51@example.com",
+    "text": "Please remove me from this list"
+   },
+   {
+    "at": 50,
+    "from": "pooja.mehta52@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 54,
+    "from": "rahul.iyer53@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 5,
+    "from": "kavya.gupta54@example.com",
+    "text": "Please remove me from this list"
+   },
+   {
+    "at": 91,
+    "from": "tara.kulkarni56@example.com",
+    "text": "Will not be able to attend"
+   },
+   {
+    "at": 77,
+    "from": "aditya.nair57@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 23,
+    "from": "riya.joshi58@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 62,
+    "from": "karan.deshpande59@example.com",
+    "text": "Please remove me from this list"
+   },
+   {
+    "at": 79,
+    "from": "neha.sharma60@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 27,
+    "from": "aarav.rao61@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 53,
+    "from": "diya.mehta62@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 6,
+    "from": "kabir.iyer63@example.com",
+    "text": "Sorry, can't make it"
+   },
+   {
+    "at": 68,
+    "from": "ananya.gupta64@example.com",
+    "text": "Sorry, can't make it"
+   },
+   {
+    "at": 18,
+    "from": "rohan.patil65@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 89,
+    "from": "vikram.nair67@example.com",
+    "text": "Please remove me from this list"
+   },
+   {
+    "at": 18,
+    "from": "meera.joshi68@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 46,
+    "from": "sneha.sharma70@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 82,
+    "from": "pooja.mehta72@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 94,
+    "from": "rahul.iyer73@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 10,
+    "from": "kavya.gupta74@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 48,
+    "from": "siddharth.patil75@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 91,
+    "from": "aditya.nair77@example.com",
+    "text": "Sorry, can't make it"
+   },
+   {
+    "at": 44,
+    "from": "riya.joshi78@example.com",
+    "text": "Count me in, Jain"
+   },
+   {
+    "at": 61,
+    "from": "karan.deshpande79@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 4,
+    "from": "aarav.rao81@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 80,
+    "from": "diya.mehta82@example.com",
+    "text": "Will not be able to attend"
+   },
+   {
+    "at": 2,
+    "from": "kabir.iyer83@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 82,
+    "from": "ananya.gupta84@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 50,
+    "from": "vikram.nair87@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 70,
+    "from": "meera.joshi88@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 66,
+    "from": "arjun.deshpande89@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 12,
+    "from": "sneha.sharma90@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 90,
+    "from": "nikhil.rao91@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 79,
+    "from": "pooja.mehta92@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 2,
+    "from": "rahul.iyer93@example.com",
+    "text": "Count me in, Jain"
+   },
+   {
+    "at": 87,
+    "from": "kavya.gupta94@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 97,
+    "from": "siddharth.patil95@example.com",
+    "text": "Count me in, Jain"
+   },
+   {
+    "at": 57,
+    "from": "tara.kulkarni96@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 86,
+    "from": "riya.joshi98@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 56,
+    "from": "karan.deshpande99@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 75,
+    "from": "aarav.rao101@example.com",
+    "text": "Count me in, Jain"
+   },
+   {
+    "at": 18,
+    "from": "diya.mehta102@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 6,
+    "from": "kabir.iyer103@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 22,
+    "from": "rohan.patil105@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 36,
+    "from": "isha.kulkarni106@example.com",
+    "text": "Attending +1, vegetarian"
+   },
+   {
+    "at": 49,
+    "from": "vikram.nair107@example.com",
+    "text": "Please remove me from this list"
+   },
+   {
+    "at": 41,
+    "from": "meera.joshi108@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 5,
+    "from": "arjun.deshpande109@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 91,
+    "from": "nikhil.rao111@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 40,
+    "from": "pooja.mehta112@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 52,
+    "from": "rahul.iyer113@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 99,
+    "from": "kavya.gupta114@example.com",
+    "text": "maybe"
+   },
+   {
+    "at": 19,
+    "from": "siddharth.patil115@example.com",
+    "text": "Yes"
+   },
+   {
+    "at": 14,
+    "from": "aditya.nair117@example.com",
+    "text": "Please remove me from this list"
+   },
+   {
+    "at": 48,
+    "from": "riya.joshi118@example.com",
+    "text": "Yes, with my wife"
+   },
+   {
+    "at": 26,
+    "from": "karan.deshpande119@example.com",
+    "text": "Yes, family of 3"
+   },
+   {
+    "at": 92,
+    "from": "neha.sharma120@example.com",
+    "text": "Yes"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "max_total": 100,
+   "line_count": 120
+  }
+ },
+ {
+  "id": "05",
+  "title": "Header spelled 'E-mail', 'Guest ID', sheet ' guests ': still read",
+  "file": "05_messy_but_valid.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 1,
+    "from": "neha.joshi@example.com",
+    "text": "yes"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "ATTENDING",
+     1
+    ],
+    "G002": [
+     "NO_REPLY",
+     0
+    ],
+    "G003": [
+     "NO_REPLY",
+     0
+    ]
+   },
+   "escalations": [
+    "G003"
+   ]
+  }
+ },
+ {
+  "id": "06",
+  "title": "Messy but valid: case, spaces, blank rows, text numbers, extra column",
+  "file": "06_messy_valid.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 1,
+    "from": "neha.joshi@example.com",
+    "text": "yes"
+   },
+   {
+    "at": 2,
+    "from": "Ravi <RAVI@example.com>",
+    "text": "no"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "ATTENDING",
+     1
+    ],
+    "G002": [
+     "DECLINED",
+     0
+    ],
+    "3": [
+     "NO_REPLY",
+     0
+    ]
+   },
+   "escalations": [
+    "3"
+   ],
+   "warning": "missing name"
+  }
+ },
+ {
+  "id": "07",
+  "title": "Reminder gap longer than window: zero reminders, warning",
+  "file": "07_no_reminders.xlsx",
+  "kind": "valid",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "reminders": 0,
+   "warning": "no reminders"
+  }
+ },
+ {
+  "id": "08",
+  "title": "Sheets named Sheet1/Sheet2 but right columns: found by header",
+  "file": "08_sheets_renamed.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 1,
+    "from": "aarav.rao1@example.com",
+    "text": "yes"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "ATTENDING",
+     1
+    ],
+    "G002": [
+     "NO_REPLY",
+     0
+    ]
+   }
+  }
+ },
+ {
+  "id": "09",
+  "title": "Two event rows: first used, host warned",
+  "file": "09_two_event_rows.xlsx",
+  "kind": "valid",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "warning": "using the first",
+   "subject_prefix": "[EV-09]"
+  }
+ },
+ {
+  "id": "10",
+  "title": "Missing Guests sheet",
+  "file": "10_missing_guests_sheet.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "Missing sheet 'Guests'",
+   "host_told": true
+  }
+ },
+ {
+  "id": "11",
+  "title": "Missing Event sheet",
+  "file": "11_missing_event_sheet.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "Missing sheet 'Event'",
+   "host_told": false
+  }
+ },
+ {
+  "id": "12",
+  "title": "Guest sheet has headers only",
+  "file": "12_empty_guest_list.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "guest list is empty",
+   "host_told": true
+  }
+ },
+ {
+  "id": "13",
+  "title": "A guest with no email",
+  "file": "13_guest_without_email.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "G002): missing email",
+   "host_told": true
+  }
+ },
+ {
+  "id": "14",
+  "title": "Event with no host email",
+  "file": "14_no_host_email.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "missing host_email",
+   "host_told": false
+  }
+ },
+ {
+  "id": "15",
+  "title": "Guest email without @",
+  "file": "15_invalid_guest_email.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "not a valid email",
+   "host_told": true
+  }
+ },
+ {
+  "id": "16",
+  "title": "Duplicate guest_id",
+  "file": "16_duplicate_guest_id.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "duplicate guest_id",
+   "host_told": true
+  }
+ },
+ {
+  "id": "17",
+  "title": "Two guests share one email",
+  "file": "17_duplicate_email.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "also used by",
+   "host_told": true
+  }
+ },
+ {
+  "id": "18",
+  "title": "Capacity typed as words",
+  "file": "18_capacity_text.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "venue_capacity",
+   "host_told": true
+  }
+ },
+ {
+  "id": "19",
+  "title": "Capacity zero",
+  "file": "19_capacity_zero.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "venue_capacity",
+   "host_told": true
+  }
+ },
+ {
+  "id": "20",
+  "title": "Negative RSVP window",
+  "file": "20_negative_window.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "rsvp_window_minutes",
+   "host_told": true
+  }
+ },
+ {
+  "id": "21",
+  "title": "VIP column says 'sometimes'",
+  "file": "21_vip_garbage.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "vip must be",
+   "host_told": true
+  }
+ },
+ {
+  "id": "22",
+  "title": "Guests sheet has no email column",
+  "file": "22_missing_column.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "missing column(s): email",
+   "host_told": true
+  }
+ },
+ {
+  "id": "23",
+  "title": "Event sheet has headers but no row",
+  "file": "23_event_no_row.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "no event row",
+   "host_told": false
+  }
+ },
+ {
+  "id": "24",
+  "title": "A CSV renamed to .xlsx",
+  "file": "24_csv_renamed.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "Could not read the file",
+   "host_told": false
+  }
+ },
+ {
+  "id": "25",
+  "title": "Truncated / corrupt workbook",
+  "file": "25_corrupt.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "Could not read the file",
+   "host_told": false
+  }
+ },
+ {
+  "id": "26",
+  "title": "Zero-byte file",
+  "file": "26_empty_file.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "file is empty",
+   "host_told": false
+  }
+ },
+ {
+  "id": "27",
+  "title": "Event without event_id",
+  "file": "27_missing_event_id.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "missing event_id",
+   "host_told": true,
+   "subject_prefix": "[NO-EVENT-ID]"
+  }
+ },
+ {
+  "id": "28",
+  "title": "Host email malformed",
+  "file": "28_bad_host_email.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "host_email",
+   "host_told": false
+  }
+ },
+ {
+  "id": "29",
+  "title": "Several problems at once: all listed together",
+  "file": "29_many_errors.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "missing guest_id",
+   "error_count_min": 5,
+   "host_told": true
+  }
+ }
+]

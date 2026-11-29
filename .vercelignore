@@ -1,0 +1,5 @@
+.venv
+.env
+feedback
+__pycache__
+*.pyc

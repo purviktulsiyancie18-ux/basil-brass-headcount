@@ -1,0 +1,252 @@
+"""Stateless web API shared by Vercel functions (api/*.py) and the local dev server.
+
+  .venv/bin/python web.py --port 3000     # serves public/ and /api/* locally
+Every endpoint takes JSON and returns JSON, so an automated test script can drive it directly.
+"""
+import base64
+import json
+import os
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+import app  # noqa: E402
+import llm  # noqa: E402
+import parse  # noqa: E402
+import roster  # noqa: E402
+from evals import run_evals, system  # noqa: E402
+
+MAX_BODY = 8 * 1024 * 1024
+MAX_TEXT = 4000
+
+
+def _xlsx(body):
+    try:
+        return base64.b64decode(body.get("xlsx_base64") or "", validate=False)
+    except (ValueError, TypeError):
+        return b"\x00"  # not base64: let the roster loader report "could not read the file"
+
+
+def _reader(use):
+    """use_llm from the request: true/false, or absent = Gemini when configured."""
+    llm.set_enabled(bool(use) if use is not None else True)
+
+
+# ---------------- routes: (body, query) -> (status, obj) or (status, bytes, filename) ----------------
+def r_health(body, q):
+    return 200, {"ok": True, "gemini": llm.configured(), "model": os.environ.get("LLM_MODEL", "gemini-3.8-flash")}
+
+
+def r_simulate(body, q):
+    _reader(body.get("use_llm"))
+    t = time.time()
+    out = app.simulate(_xlsx(body), body.get("replies") or [], body.get("host_messages") or [])
+    out["ms"] = round((time.time() - t) * 1000)
+    out["llm_status"] = dict(llm.STATUS)
+    return 200, out
+
+
+def r_validate(body, q):
+    ev, guests, errors, warnings = roster.load(_xlsx(body))
+    return 200, {"ok": not errors, "event": ev, "guests": guests, "errors": errors, "warnings": warnings}
+
+
+def r_samples(body, q):
+    f = (q.get("file") or [None])[0]
+    if f:
+        path = (system.SAMPLES / f).resolve()
+        if path.parent != system.SAMPLES or path.suffix != ".xlsx" or not path.exists():
+            return 404, {"ok": False, "error": "no such sample"}
+        if (q.get("format") or [""])[0] == "base64":
+            return 200, {"file": f, "xlsx_base64": base64.b64encode(path.read_bytes()).decode()}
+        return 200, path.read_bytes(), f
+    return 200, {"cases": system.cases()}
+
+
+def r_template(body, q):
+    return 200, (ROOT / "sample.xlsx").read_bytes(), "BasilBrass_Input_Template.xlsx"
+
+
+def r_reader(body, q):
+    text = str(body.get("text") or "")[:MAX_TEXT]
+    rules = parse.rules(text)
+    llm.set_enabled(True)
+    model = llm.classify(text) if llm.available() else None
+    final = parse.parse(text)
+    return 200, {"rules": rules, "gemini": model, "final": final, "gemini_available": llm.available(),
+                 "gemini_error": None if model or not llm.available() else llm.STATUS["last_error"]}
+
+
+def r_evals(body, q):
+    which = body.get("set") if body.get("set") in run_evals.SETS else "tuning"
+    use = bool(body.get("use_llm"))
+    t = time.time()
+    r = run_evals.evaluate(run_evals.SETS[which], use_llm=use)
+    r.update(set=which, ms=round((time.time() - t) * 1000))
+    return 200, r
+
+
+RUBRIC = [
+    {"id": "accept", "title": "Accepts and processes new test cases, start to finish", "items": [
+        {"req": "Reads the exact template the brief provides", "ev": ["sample:01a", "sample:01b", "test_app.Sample.test_provided_template_runs"]},
+        {"req": "Tolerates near-miss formats: header spelling, sheet names, numbers as text, blank rows, extra columns",
+         "ev": ["sample:05", "sample:06", "sample:08", "sample:09", "test_app.Tolerant.test_messy_but_valid"]},
+        {"req": "Handles a full-size event (120 guests, capacity 100)", "ev": ["sample:04"]},
+        {"req": "Never crashes: 300 randomly generated events with random replies", "ev": ["test_app.Invariants.test_fuzz"]},
+        {"req": "Accepts replies in loose shapes (email, Name <email>, guest ID, text/body, bad minutes)",
+         "ev": ["test_app.Flow.test_sender_formats", "test_app.BadInput.test_bad_replies_do_not_crash"]},
+    ]},
+    {"id": "output", "title": "Output as expected for valid cases", "items": [
+        {"req": "One email titled Final headcount, one ‘G001 | ATTENDING | 2’ line per guest, total and dietary counts",
+         "ev": ["sample:01a", "sample:02", "test_app.Sample.test_provided_template_runs"]},
+        {"req": "Seats include plus-ones; dietary counted only for seated guests",
+         "ev": ["sample:02", "test_app.Capacity.test_dietary_only_counts_seated", "test_app.Capacity.test_exact_fill"]},
+        {"req": "Never over capacity: VIPs first, then reply order, parties never split, waitlist told clearly",
+         "ev": ["sample:03", "test_app.Capacity.test_vip_beats_earlier_reply", "test_app.Capacity.test_reply_order_and_party_not_split",
+                "test_app.Capacity.test_vips_alone_exceed_capacity"]},
+        {"req": "Reminders after the gap, two at most, only to silent guests",
+         "ev": ["sample:01b", "sample:07", "test_app.Flow.test_reminders_max_two_then_stop", "test_app.Flow.test_reminder_not_after_close",
+                "test_app.Flow.test_replied_guest_gets_no_reminder"]},
+        {"req": "Declined guests and opt-outs are never emailed again",
+         "ev": ["sample:01e", "test_app.Flow.test_declined_never_emailed_again", "test_app.Flow.test_optout_never_emailed_again",
+                "test_app.Flow.test_yes_with_optout_attends_but_gets_no_mail"]},
+        {"req": "Unclear reply gets one clarification; still unclear means not attending",
+         "ev": ["sample:01c", "sample:01d", "test_app.Flow.test_maybe_then_yes", "test_app.Flow.test_maybe_twice_counts_not_attending_one_clarify_only",
+                "test_app.Flow.test_maybe_no_answer_to_clarify"]},
+        {"req": "Silent VIP: not counted, separate ESCALATION [Gxxx] email to the host",
+         "ev": ["sample:01b", "sample:02", "test_app.Sample.test_provided_template_vip_silent"]},
+        {"req": "Every subject starts with [EVENT-ID]; nobody but guests and host is ever emailed (no caterer)",
+         "ev": ["test_app.Invariants.test_fuzz", "sample:09", "sample:27"]},
+    ]},
+    {"id": "errors", "title": "Exceptions as expected: right error, nothing sent to guests, app keeps running", "items": [
+        {"req": "Missing Guests or Event sheet", "ev": ["sample:10", "sample:11"]},
+        {"req": "Empty guest list", "ev": ["sample:12"]},
+        {"req": "Guest with no email, or an invalid one", "ev": ["sample:13", "sample:15"]},
+        {"req": "Event with no host email, or an invalid one", "ev": ["sample:14", "sample:28"]},
+        {"req": "Duplicate guest IDs or shared emails", "ev": ["sample:16", "sample:17"]},
+        {"req": "Capacity or timings that make no sense", "ev": ["sample:18", "sample:19", "sample:20"]},
+        {"req": "Bad VIP value, missing column, no event row, no event ID", "ev": ["sample:21", "sample:22", "sample:23", "sample:27"]},
+        {"req": "Not an Excel file: CSV renamed, corrupt, zero bytes", "ev": ["sample:24", "sample:25", "sample:26", "test_app.BadInput.test_not_excel"]},
+        {"req": "Many problems at once are all listed together", "ev": ["sample:29"]},
+        {"req": "Unknown senders, replies after close, unreadable host messages",
+         "ev": ["test_app.Flow.test_unknown_sender_and_late_reply_ignored", "test_app.HostLoop.test_host_garbage_gets_help"]},
+    ]},
+    {"id": "hitl", "title": "Human in the loop, feedback loop and evals", "items": [
+        {"req": "Host can seat an escalated VIP by replying with a line; revised report follows",
+         "ev": ["test_app.HostLoop.test_host_seats_escalated_vip"]},
+        {"req": "Host corrections can’t break capacity or silently bump a seated guest",
+         "ev": ["test_app.HostLoop.test_host_override_over_capacity_rejected"]},
+        {"req": "Freed seat promotes the waitlist and tells the guest", "ev": ["test_app.HostLoop.test_host_frees_seat_waitlisted_promoted"]},
+        {"req": "Reply reader meets its gates with zero false ‘yes’ (tuning set, offline rules)", "ev": ["eval:tuning"]},
+    ]},
+]
+
+
+def r_rubric(body, q):
+    t = time.time()
+    tests = {r["test"]: r for r in system.run_unit_tests()}
+    samples = {f"sample:{r['id']}": r for r in system.run_all(use_llm=False)}
+    ev = run_evals.evaluate(run_evals.SETS["tuning"], use_llm=False)
+    evidence = {**{k: {"ok": v["ok"], "label": k.split(".")[-1].replace("test_", "").replace("_", " "), "kind": "test"} for k, v in tests.items()},
+                **{k: {"ok": v["passed"], "label": f"{v['id']} · {v['title']}", "kind": "sample",
+                       "checks": v["checks"]} for k, v in samples.items()},
+                "eval:tuning": {"ok": ev["passed"], "label": f"reader eval, {ev['cases']} cases, false yes {ev['false_yes']}", "kind": "eval"}}
+    out = []
+    for c in RUBRIC:
+        items = []
+        for it in c["items"]:
+            evs = [{"id": e, **evidence.get(e, {"ok": False, "label": f"{e} (missing)", "kind": "missing"})} for e in it["ev"]]
+            items.append({"req": it["req"], "ok": all(e["ok"] for e in evs), "evidence": evs})
+        out.append({"id": c["id"], "title": c["title"], "items": items, "passed": sum(i["ok"] for i in items), "total": len(items)})
+    return 200, {"criteria": out, "unit_tests": {"passed": sum(r["ok"] for r in tests.values()), "total": len(tests),
+                                                 "failures": [r for r in tests.values() if not r["ok"]]},
+                 "samples": {"passed": sum(r["passed"] for r in samples.values()), "total": len(samples),
+                             "checks": sum(len(r["checks"]) for r in samples.values()),
+                             "checks_passed": sum(c["ok"] for r in samples.values() for c in r["checks"])},
+                 "ms": round((time.time() - t) * 1000)}
+
+
+ROUTES = {"health": r_health, "simulate": r_simulate, "validate": r_validate, "samples": r_samples,
+          "template": r_template, "reader": r_reader, "evals": r_evals, "rubric": r_rubric}
+
+
+def dispatch(name, method, path_qs, raw):
+    q = parse_qs(urlparse(path_qs).query)
+    if name not in ROUTES:
+        return 404, {"ok": False, "error": f"unknown endpoint /api/{name}"}
+    if len(raw) > MAX_BODY:
+        return 413, {"ok": False, "error": "request too large (8 MB max)"}
+    try:
+        body = json.loads(raw or b"{}") if method == "POST" else {}
+        if not isinstance(body, dict):
+            return 400, {"ok": False, "error": "body must be a JSON object"}
+    except ValueError:
+        return 400, {"ok": False, "error": "body is not valid JSON"}
+    try:
+        return ROUTES[name](body, q)
+    except Exception as e:  # last line of defence: the API answers, it never dies
+        return 500, {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Used both by Vercel (one function per file, see api/) and the local dev server."""
+    route = None
+
+    def _send(self, code, payload, filename=None, ctype="application/json"):
+        if isinstance(payload, (bytes, bytearray)):
+            data = bytes(payload)
+            ctype = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if filename else ctype
+        else:
+            data = json.dumps(payload, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _api(self, method):
+        name = self.route or urlparse(self.path).path.rstrip("/").split("/")[-1]
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0)) if method == "POST" else b""
+        res = dispatch(name, method, self.path, raw)
+        self._send(res[0], res[1], res[2] if len(res) > 2 else None)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if self.route or path.startswith("/api/"):
+            return self._api("GET")
+        f = (ROOT / "public" / (path.lstrip("/") or "index.html")).resolve()
+        if not str(f).startswith(str(ROOT / "public")) or not f.is_file():
+            f = ROOT / "public" / "index.html"
+        types = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+        self._send(200, f.read_bytes(), ctype=types.get(f.suffix, "application/octet-stream"))
+
+    def do_POST(self):
+        self._api("POST")
+
+    def log_message(self, *a):
+        pass
+
+
+def for_route(name):
+    return type("handler", (Handler,), {"route": name})
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 3000
+    print(f"Basil & Brass site on http://localhost:{port}")
+    ThreadingHTTPServer(("", port), Handler).serve_forever()
