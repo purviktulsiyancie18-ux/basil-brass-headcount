@@ -16,8 +16,10 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import app  # noqa: E402
 import llm  # noqa: E402
+import mailer  # noqa: E402
 import parse  # noqa: E402
 import roster  # noqa: E402
+import store  # noqa: E402
 from evals import run_evals, system  # noqa: E402
 
 MAX_BODY = 8 * 1024 * 1024
@@ -38,7 +40,8 @@ def _reader(use):
 
 # ---------------- routes: (body, query) -> (status, obj) or (status, bytes, filename) ----------------
 def r_health(body, q):
-    return 200, {"ok": True, "gemini": llm.configured(), "model": os.environ.get("LLM_MODEL", "gemini-3.8-flash")}
+    return 200, {"ok": True, "gemini": llm.configured(), "model": os.environ.get("LLM_MODEL", "gemini-3.8-flash"),
+                 "email": mailer.configured(), "database": store.configured()}
 
 
 def r_simulate(body, q):
@@ -47,7 +50,34 @@ def r_simulate(body, q):
     out = app.simulate(_xlsx(body), body.get("replies") or [], body.get("host_messages") or [])
     out["ms"] = round((time.time() - t) * 1000)
     out["llm_status"] = dict(llm.STATUS)
+    if out.get("feedback"):  # host corrections go to the shared inbox (Neon) when it is configured
+        out["feedback_saved"] = store.save_corrections(out["feedback"])
     return 200, out
+
+
+def r_send(body, q):
+    """Really send emails the user picked from a run's outbox. Explicit only: a run never emails anyone."""
+    if not mailer.configured():
+        return 503, {"ok": False, "error": "email is not configured (RESEND_API_KEY missing)"}
+    emails = body.get("emails")
+    if body.get("confirm") is not True or not isinstance(emails, list) or not emails:
+        return 400, {"ok": False, "error": 'send needs {"confirm": true, "emails": [{"to", "subject", "body"}]}'}
+    if not all(isinstance(m, dict) for m in emails):
+        return 400, {"ok": False, "error": "each email must be an object"}
+    results = mailer.send(emails)
+    store.log_emails(results)
+    note = (f"Only the first {mailer.MAX_PER_REQUEST} emails were sent." if len(emails) > mailer.MAX_PER_REQUEST else None)
+    return 200, {"ok": all(r["ok"] for r in results), "sent": sum(r["ok"] for r in results),
+                 "results": results, "note": note}
+
+
+def r_feedback(body, q):
+    if not store.configured():
+        return 200, {"ok": True, "shared": False, "items": []}
+    items = store.list_corrections()
+    if items is None:
+        return 503, {"ok": False, "shared": True, "error": "feedback store unavailable", "detail": store.LAST_ERROR["error"]}
+    return 200, {"ok": True, "shared": True, "items": items}
 
 
 def r_validate(body, q):
@@ -171,7 +201,8 @@ def r_rubric(body, q):
 
 
 ROUTES = {"health": r_health, "simulate": r_simulate, "validate": r_validate, "samples": r_samples,
-          "template": r_template, "reader": r_reader, "evals": r_evals, "rubric": r_rubric}
+          "template": r_template, "reader": r_reader, "evals": r_evals, "rubric": r_rubric,
+          "send": r_send, "feedback": r_feedback}
 
 
 def dispatch(name, method, path_qs, raw):

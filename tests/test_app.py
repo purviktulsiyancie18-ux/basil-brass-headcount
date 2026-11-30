@@ -383,5 +383,19 @@ class Invariants(unittest.TestCase):
                     self.assertEqual([m for m in sent if m["at"] > stop_at], [])
 
 
+class RealEmail(unittest.TestCase):
+    """A run never emails anyone; /api/send only sends with an explicit confirm, capped, valid addresses only."""
+
+    def test_send_requires_confirm_and_list(self):
+        import web
+        for body in (b'{"emails":[{"to":"a@b.com"}]}', b'{"confirm":true}', b'{"confirm":"yes","emails":[{"to":"a@b.com"}]}'):
+            self.assertIn(web.dispatch("send", "POST", "/api/send", body)[0], (400, 503))
+
+    def test_bad_address_is_refused_without_network(self):
+        import mailer
+        r = mailer.send([{"to": "not-an-email", "subject": "x", "body": "y"}])
+        self.assertEqual((r[0]["ok"], r[0]["error"]), (False, "not a valid email address"))
+
+
 if __name__ == "__main__":
     unittest.main()

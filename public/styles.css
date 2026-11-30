@@ -101,7 +101,7 @@ main { padding: 28px 20px 60px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .link { background: none; border: 0; padding: 0; color: var(--accent-ink); font-weight: 500; font-size: 13.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
 .link.danger { color: var(--rose); }
-select, input[type=text], input[type=number], textarea { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-s); padding: 9px 11px; width: 100%; transition: border-color .15s, box-shadow .15s; }
+select, input[type=text], input[type=number], input[type=email], textarea { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-s); padding: 9px 11px; width: 100%; transition: border-color .15s, box-shadow .15s; }
 select:focus, input:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 select { flex: 1; min-width: 0; cursor: pointer; }
 textarea { resize: vertical; min-height: 42px; }
@@ -367,3 +367,6 @@ details.fails summary { cursor: pointer; font-size: 13.5px; color: var(--accent-
   .trunc { max-width: 160px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.send-real { margin-top: 10px; }
+.send-real input { max-width: 320px; }

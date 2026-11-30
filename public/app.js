@@ -76,6 +76,7 @@ curl -s ${location.origin}/api/simulate -H 'Content-Type: application/json' \\
     const on = S.health.gemini;
     $("#readerChip").innerHTML = `<i class="led ${on ? "on" : "off"}"></i><span>${on ? "Gemini reader on" : "Rules reader (no model key)"}</span>`;
     if (!on) { const r = $("input[name=reader][value=llm]"); r.disabled = true; $("input[name=reader][value=rules]").checked = true; }
+    loadFeedback();
   } catch (e) { $("#readerChip").innerHTML = `<i class="led off"></i><span>Server unreachable</span>`; }
   try {
     S.cases = (await api("samples")).cases;
@@ -344,7 +345,18 @@ function renderTab(tab) {
     const kinds = [...new Set(run.outbox.map((m) => m.kind))];
     b.innerHTML = `<div class="filters"><button class="on" data-k="">All</button>${kinds.map((k) => `<button data-k="${k}">${KIND[k] || k}</button>`).join("")}</div><ol class="timeline" id="tl"></ol>`;
     const draw = (k) => ($("#tl").innerHTML = run.outbox.filter((m) => !k || m.kind === k).map((m) => `
-      <li class="tl k-${m.kind}"><div class="t">${m.at}′</div><details><summary><span class="pill k">${KIND[m.kind] || m.kind}</span><span class="subj">${esc(m.subject)}</span><span class="to">${esc(m.to)}</span></summary><pre>${esc(m.body)}</pre></details></li>`).join(""));
+      <li class="tl k-${m.kind}"><div class="t">${m.at}′</div><details><summary><span class="pill k">${KIND[m.kind] || m.kind}</span><span class="subj">${esc(m.subject)}</span><span class="to">${esc(m.to)}</span></summary><pre>${esc(m.body)}</pre>${S.health?.email ? `<form class="send-real row gap-s" data-i="${run.outbox.indexOf(m)}"><input type="email" required value="${esc(m.to)}" aria-label="Send to"><button class="btn ghost sm" type="submit">Send for real</button></form>` : ""}</details></li>`).join(""));
+    $$("form.send-real", b).forEach((f) => (f.onsubmit = async (e) => {
+      e.preventDefault();
+      const m = run.outbox[+f.dataset.i], to = $("input", f).value.trim(), btn = $("button", f);
+      if (!confirm(`Send "${m.subject}" to ${to} through Resend? This is a real email.`)) return;
+      busy(btn, true);
+      try {
+        const r = await api("send", { confirm: true, emails: [{ to, subject: m.subject, body: m.body, kind: m.kind, event_id: run.event_id }] });
+        const x = r.results[0];
+        toast(x.ok ? `Sent to ${to}` : x.error);
+      } catch (err) { toast(err.message); } finally { busy(btn, false); }
+    }));
     $$(".filters button", b).forEach((x) => (x.onclick = () => { $$(".filters button", b).forEach((y) => y.classList.toggle("on", y === x)); draw(x.dataset.k); }));
     draw("");
   } else if (tab === "log") {
@@ -443,12 +455,22 @@ async function sendFixes(lines) {
     $("#fixResult").innerHTML = `<div class="alert err"><b>Not applied</b>${esc(help ? help.body : res?.reason || "The system refused this correction.")}</div>`;
     return;
   }
-  (S.run.feedback || []).slice(-res.applied.length).forEach((f) => S.feedback.unshift({ ...f, when: new Date().toISOString() }));
-  store.set("bb.feedback", S.feedback); renderFeedback();
+  if (S.shared) await loadFeedback();
+  else {
+    (S.run.feedback || []).slice(-res.applied.length).forEach((f) => S.feedback.unshift({ ...f, when: new Date().toISOString() }));
+    store.set("bb.feedback", S.feedback); renderFeedback();
+  }
   renderReview();
   const opened = S.run.outbox.filter((m) => m.kind === "seat_opened" && m.at > S.run.close_at_minute);
   $("#fixResult").innerHTML = `<div class="alert ok"><b>Applied: revised report sent to ${esc(S.run.event.host_email)}</b>${lines.map(esc).join("<br>")}${opened.length ? `<br>Seat-opened email sent to ${opened.map((m) => esc(m.to)).join(", ")}.` : ""}<br>Logged in the feedback inbox below.</div>`;
   toast("Correction applied");
+}
+async function loadFeedback() {
+  if (!S.health?.database) return;
+  try {
+    const r = await api("feedback");
+    if (r.shared) { S.shared = true; S.feedback = r.items; $("#fbClear").hidden = true; $("#fbScope").textContent = "Shared database, newest first"; renderFeedback(); }
+  } catch (e) { $("#fbScope").textContent = `Shared inbox unavailable (${e.message}); showing this browser only`; }
 }
 function renderFeedback() {
   const l = $("#fbList");
