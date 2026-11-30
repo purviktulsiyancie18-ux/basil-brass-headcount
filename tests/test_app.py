@@ -397,5 +397,36 @@ class RealEmail(unittest.TestCase):
         self.assertEqual((r[0]["ok"], r[0]["error"]), (False, "not a valid email address"))
 
 
+class SplitFiles(unittest.TestCase):
+    """Sheets may arrive as separate files; a single "xlsx_base64" upload behaves exactly as before."""
+
+    def _call(self, body):
+        import json
+        import web
+        code, out = web.dispatch("simulate", "POST", "/api/simulate", json.dumps(body).encode())[:2]
+        self.assertEqual(code, 200)
+        return out
+
+    def _b64(self, name):
+        import base64
+        return base64.b64encode((ROOT / "samples" / name).read_bytes()).decode()
+
+    def test_files_list_runs_end_to_end(self):
+        out = self._call({"files": [{"name": "e.xlsx", "xlsx_base64": self._b64("30a_event_only.xlsx")},
+                                    {"name": "g.xlsx", "xlsx_base64": self._b64("30b_guests_only.xlsx")}], "use_llm": False})
+        self.assertTrue(out["ok"], out.get("errors"))
+        self.assertEqual(out["event_id"], "EV-30")
+        self.assertEqual(len(out["guests"]), 4)
+
+    def test_single_upload_wins_when_both_sent(self):
+        out = self._call({"xlsx_base64": self._b64("01_template_exact.xlsx"), "files": "ignored", "use_llm": False})
+        self.assertEqual(out["event_id"], "EV-01")
+
+    def test_junk_entries_are_errors_not_crashes(self):
+        out = self._call({"files": ["not-an-object", {"name": "x.xlsx", "xlsx_base64": "%%%"}], "use_llm": False})
+        self.assertFalse(out["ok"])
+        self.assertTrue(any("x.xlsx" in e for e in out["errors"]), out["errors"])
+
+
 if __name__ == "__main__":
     unittest.main()

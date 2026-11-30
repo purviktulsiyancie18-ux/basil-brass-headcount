@@ -100,7 +100,8 @@ def grade(case, out):
 
 
 def run_case(case):
-    data = (SAMPLES / case["file"]).read_bytes()
+    files = case.get("files")
+    data = [(f, (SAMPLES / f).read_bytes()) for f in files] if files else (SAMPLES / case["file"]).read_bytes()
     t = time.time()
     out = app.simulate(data, case["replies"], case.get("host_messages"))
     checks = grade(case, out)

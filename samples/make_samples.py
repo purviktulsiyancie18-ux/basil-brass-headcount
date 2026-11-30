@@ -57,9 +57,10 @@ def r(at, guest, text):
 cases = []
 
 
-def case(cid, title, file, kind, replies=(), host=(), **expect):
+def case(cid, title, file, kind, replies=(), host=(), files=None, **expect):
+    """files: the sheets arrive as separate uploads (file is then the first of them)."""
     cases.append({"id": cid, "title": title, "file": file, "kind": kind, "replies": list(replies),
-                  "host_messages": list(host), "expect": expect})
+                  "host_messages": list(host), "expect": expect, **({"files": files} if files else {})})
 
 
 def main():
@@ -190,6 +191,58 @@ def main():
     book("29_many_errors.xlsx", [["", "No ID", "", "maybe"], ["G002", "Ok", "bad", "No"]], ev("EV-29", cap=-1, gap="x"))
     case("29", "Several problems at once: all listed together", "29_many_errors.xlsx", "broken",
          error="missing guest_id", error_count_min=5, host_told=True)
+
+    # ---------------- sheets split across several files ----------------
+    g = people(4)
+    book("30a_event_only.xlsx", [], ev("EV-30", cap=10), skip=("guests",))
+    book("30b_guests_only.xlsx", g, [], skip=("event",))
+    f30 = ["30a_event_only.xlsx", "30b_guests_only.xlsx"]
+    case("30", "Event and Guests uploaded as two separate files", f30[0], "valid", [
+        r(2, g[0], "Yes, coming with my wife"), r(3, g[1], "Sorry, can't make it"), r(4, g[2], "Yes!")],
+        files=f30, lines={"G001": ["ATTENDING", 2], "G002": ["DECLINED", 0], "G003": ["ATTENDING", 1], "G004": ["NO_REPLY", 0]},
+        total=3, line_count=4, escalations=[])
+
+    g = people(5, vip={1, 2})
+    book("31a_event_and_vips.xlsx", g[:2], ev("EV-31", cap=4))
+    book("31b_more_guests.xlsx", g[2:], [], skip=("event",))
+    f31 = ["31a_event_and_vips.xlsx", "31b_more_guests.xlsx"]
+    case("31", "Guest list split over two files (VIPs + everyone else)", f31[0], "valid", [
+        r(2, g[1], "Yes +1"), r(3, g[2], "Yes, just me"), r(5, g[3], "Yes, coming with my husband"), r(6, g[4], "No thanks")],
+        files=f31, lines={"G001": ["NO_REPLY", 0], "G002": ["ATTENDING", 2], "G003": ["ATTENDING", 1],
+                          "G004": ["WAITLISTED", 0], "G005": ["DECLINED", 0]},
+        total=3, line_count=5, escalations=["G001"], waitlisted=["G004"])
+
+    g = people(3)
+    book("32a_event_sheet1.xlsx", [], ev("EV-32"), ename="Sheet1", skip=("guests",))
+    book("32b_guests_sheet1.xlsx", g, [], gname="Sheet1", skip=("event",))
+    f32 = ["32a_event_sheet1.xlsx", "32b_guests_sheet1.xlsx"]
+    case("32", "Separate files whose sheets are just called Sheet1", f32[0], "valid",
+         [r(1, x, "Yes, I'll be there") for x in g], files=f32, total=3, line_count=3)
+
+    g = people(3)
+    book("33a_full_workbook.xlsx", g, ev("EV-33"))
+    book("33b_second_event.xlsx", [], ev("EV-33B"), skip=("guests",))
+    case("33", "Two files both have an Event sheet", "33a_full_workbook.xlsx", "broken",
+         files=["33a_full_workbook.xlsx", "33b_second_event.xlsx"], error="More than one file has an 'Event' sheet", host_told=False)
+
+    g = people(4)
+    book("34a_event.xlsx", [], ev("EV-34"), skip=("guests",))
+    book("34b_guests_part1.xlsx", g[:3], [], skip=("event",))
+    book("34c_guests_part2.xlsx", g[2:], [], skip=("event",))
+    case("34", "Same guest appears in two guest files", "34a_event.xlsx", "broken",
+         files=["34a_event.xlsx", "34b_guests_part1.xlsx", "34c_guests_part2.xlsx"], error="duplicate guest_id 'G003'", host_told=True)
+
+    g = people(4)
+    book("35a_guests_part1.xlsx", g[:2], [], skip=("event",))
+    book("35b_guests_part2.xlsx", g[2:], [], skip=("event",))
+    case("35", "Two guest files but no Event file", "35a_guests_part1.xlsx", "broken",
+         files=["35a_guests_part1.xlsx", "35b_guests_part2.xlsx"], error="none of the uploaded files has one", host_told=False)
+
+    book("36a_event.xlsx", [], ev("EV-36"), skip=("guests",))
+    (HERE / "36b_guests_csv_renamed.xlsx").write_text("guest_id,name,email,vip\nG001,Neha,neha@example.com,Yes\n")
+    case("36", "One of the files is a CSV renamed to .xlsx", "36a_event.xlsx", "broken",
+         files=["36a_event.xlsx", "36b_guests_csv_renamed.xlsx"], error="'36b_guests_csv_renamed.xlsx': could not read it",
+         host_told=True)
 
     (HERE / "cases.json").write_text(json.dumps(cases, indent=1))
     print(f"{len(cases)} cases, {len(list(HERE.glob('*.xlsx')))} files")

@@ -5,6 +5,7 @@ CLI:
   python app.py run roster.xlsx [replies.json]        # whole event, instantly; prints JSON outbox
   python app.py serve [--port 8000]                   # HTTP API + upload page, real-time clock
 replies.json: [{"at": <minutes after upload>, "from": "<email or guest_id>", "text": "..."}]
+Sheets in separate files: python app.py run event.xlsx guests.xlsx [replies.json]
 """
 import base64
 import json
@@ -209,19 +210,22 @@ def _ticker():
 
 def main(argv):
     if len(argv) >= 2 and argv[0] in ("run", "validate"):
+        paths = [a for a in argv[1:] if a.lower().endswith(".xlsx")] or argv[1:2]
         try:
-            data = open(argv[1], "rb").read()
+            blobs = [(p, open(p, "rb").read()) for p in paths]
         except OSError as ex:
-            print(json.dumps({"ok": False, "errors": [f"Cannot open {argv[1]}: {ex.strerror}"]}))
+            print(json.dumps({"ok": False, "errors": [f"Cannot open {ex.filename}: {ex.strerror}"]}))
             return 2
+        data = blobs[0][1] if len(blobs) == 1 else blobs
         if argv[0] == "validate":
             ev, guests, errors, warnings = roster.load(data)
             print(json.dumps({"ok": not errors, "errors": errors, "warnings": warnings, "guests": len(guests)}, indent=2))
             return 0 if not errors else 1
         replies = []
-        if len(argv) > 2:
+        rfile = next((a for a in argv[2:] if a not in paths), None)
+        if rfile:
             try:
-                replies = json.load(open(argv[2]))
+                replies = json.load(open(rfile))
             except (OSError, ValueError) as ex:
                 print(json.dumps({"ok": False, "errors": [f"Cannot read replies file: {ex}"]}))
                 return 2

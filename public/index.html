@@ -61,10 +61,10 @@
         <a class="link" href="/api/template" download>Download template</a>
       </header>
       <label class="drop" id="drop" tabindex="0">
-        <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+        <input type="file" id="file" multiple accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
         <span><b>Drop the event's .xlsx here</b> or <u>browse</u></span>
-        <small>Two sheets: Guests (guest_id, name, email, vip) and Event (one row)</small>
+        <small>Two sheets: Guests (guest_id, name, email, vip) and Event (one row). Sheets in separate files? Select them all together.</small>
       </label>
       <div class="or"><span>or start from a sample</span></div>
       <div class="row">
@@ -253,8 +253,8 @@
     <div class="table-wrap"><table class="tbl mono-col">
       <thead><tr><th>Endpoint</th><th>Body</th><th>Returns</th></tr></thead>
       <tbody>
-        <tr><td>POST /api/simulate</td><td>{"xlsx_base64", "replies":[{"at","from","text"}], "host_messages":[{"text"}], "use_llm"?}</td><td>ok, errors, warnings, outbox[], final, guests[], log[]</td></tr>
-        <tr><td>POST /api/validate</td><td>{"xlsx_base64"}</td><td>ok, event, guests, errors, warnings</td></tr>
+        <tr><td>POST /api/simulate</td><td>{"xlsx_base64" <i>or</i> "files":[{"name","xlsx_base64"}], "replies":[{"at","from","text"}], "host_messages":[{"text"}], "use_llm"?}</td><td>ok, errors, warnings, outbox[], final, guests[], log[]</td></tr>
+        <tr><td>POST /api/validate</td><td>{"xlsx_base64" <i>or</i> "files":[…]}</td><td>ok, event, guests, errors, warnings</td></tr>
         <tr><td>POST /api/reader</td><td>{"text"}</td><td>rules, gemini, final</td></tr>
         <tr><td>POST /api/evals</td><td>{"set": "tuning" | "heldout", "use_llm"}</td><td>metrics, false_yes, failures</td></tr>
         <tr><td>POST /api/rubric</td><td>{}</td><td>criteria with live evidence</td></tr>
@@ -275,6 +275,6 @@
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

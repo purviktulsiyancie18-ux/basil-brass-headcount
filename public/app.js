@@ -10,7 +10,7 @@ const store = {
 };
 
 const S = {
-  health: null, cases: [], rosterB64: null, rosterName: "", roster: null, replies: [], hostMsgs: [],
+  health: null, cases: [], rosterIn: null, rosterName: "", roster: null, replies: [], hostMsgs: [],
   run: null, request: null, baseRun: null, rubric: null, feedback: store.get("bb.feedback", []),
 };
 
@@ -97,41 +97,53 @@ const drop = $("#drop");
 drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#file").click(); } });
 ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", (e) => e.dataTransfer.files[0] && takeFile(e.dataTransfer.files[0]));
-$("#file").addEventListener("change", (e) => e.target.files[0] && takeFile(e.target.files[0]));
+drop.addEventListener("drop", (e) => e.dataTransfer.files.length && takeFiles([...e.dataTransfer.files]));
+$("#file").addEventListener("change", (e) => e.target.files.length && takeFiles([...e.target.files]));
 
-function takeFile(f) {
-  if (f.size > 5 * 1024 * 1024) return toast("That file is over 5 MB. A guest list should be far smaller.");
-  const rd = new FileReader();
-  rd.onload = () => {
-    const bytes = new Uint8Array(rd.result); let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    $("#sampleSel").value = ""; $("#sampleDl").hidden = true;
-    setRoster(btoa(bin), f.name, null);
-  };
-  rd.onerror = () => toast("Couldn't read that file.");
-  rd.readAsArrayBuffer(f);
+function readB64(f) {
+  return new Promise((ok, fail) => {
+    const rd = new FileReader();
+    rd.onload = () => {
+      const bytes = new Uint8Array(rd.result); let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      ok(btoa(bin));
+    };
+    rd.onerror = () => fail(new Error(`Couldn't read ${f.name}.`));
+    rd.readAsArrayBuffer(f);
+  });
+}
+// One file: sent as before. Several: the server picks the Event and Guests sheets out of them.
+async function takeFiles(list) {
   $("#file").value = "";
+  if (list.length > 10) return toast("Upload at most 10 files for one event.");
+  const big = list.find((f) => f.size > 5 * 1024 * 1024);
+  if (big) return toast(`${big.name} is over 5 MB. A guest list should be far smaller.`);
+  let b64s;
+  try { b64s = await Promise.all(list.map(readB64)); } catch (e) { return toast(e.message); }
+  $("#sampleSel").value = ""; $("#sampleDl").hidden = true;
+  if (list.length === 1) setRoster({ xlsx_base64: b64s[0] }, list[0].name, null);
+  else setRoster({ files: list.map((f, i) => ({ name: f.name, xlsx_base64: b64s[i] })) }, list.map((f) => f.name).join(" + "), null);
 }
 
 $("#sampleSel").addEventListener("change", (e) => e.target.value && loadSample(e.target.value));
 async function loadSample(id, andRun = false) {
   const c = S.cases.find((x) => x.id === id); if (!c) return;
   $("#sampleSel").value = id;
-  const dl = $("#sampleDl"); dl.href = `/api/samples?file=${encodeURIComponent(c.file)}`; dl.setAttribute("download", c.file); dl.hidden = false;
+  const dl = $("#sampleDl"); dl.href = `/api/samples?file=${encodeURIComponent(c.file)}`; dl.setAttribute("download", c.file); dl.hidden = !!c.files;
   try {
-    const { xlsx_base64 } = await api(`samples?file=${encodeURIComponent(c.file)}&format=base64`);
-    await setRoster(xlsx_base64, c.file, c);
+    const get = async (f) => (await api(`samples?file=${encodeURIComponent(f)}&format=base64`)).xlsx_base64;
+    if (c.files) await setRoster({ files: await Promise.all(c.files.map(async (f) => ({ name: f, xlsx_base64: await get(f) }))) }, c.files.join(" + "), c);
+    else await setRoster({ xlsx_base64: await get(c.file) }, c.file, c);
     if (andRun) runEvent();
   } catch (e) { toast(e.message); }
 }
 
-async function setRoster(b64, name, sampleCase) {
-  S.rosterB64 = b64; S.rosterName = name; S.run = null; S.baseRun = null; S.hostMsgs = [];
+async function setRoster(input, name, sampleCase) {
+  S.rosterIn = input; S.rosterName = name; S.run = null; S.baseRun = null; S.hostMsgs = [];
   $("#results").hidden = true; updateReviewBadge();
   if (sampleCase) S.replies = sampleCase.replies.map((r) => ({ ...r }));
   $("#rosterView").innerHTML = `<div class="skeleton"></div><div class="skeleton" style="width:70%"></div>`;
-  try { S.roster = await api("validate", { xlsx_base64: b64 }); }
+  try { S.roster = await api("validate", input); }
   catch (e) { S.roster = null; $("#rosterView").innerHTML = `<div class="alert err"><b>Couldn't check the file</b>${esc(e.message)}</div>`; return; }
   renderRoster(sampleCase); renderReplies(); setSteps();
   $("#runBtn").disabled = false;
@@ -221,10 +233,10 @@ $("#jsonBtn").onclick = () => modal("Replies as JSON", `
 // ------------------------------------------------------------ run
 $("#runBtn").onclick = () => runEvent();
 async function runEvent(hostMsgs = []) {
-  if (!S.rosterB64) return toast("Add a guest list first.");
+  if (!S.rosterIn) return toast("Add a guest list first.");
   const btn = $("#runBtn"); busy(btn, true); btn.querySelector(".btn-label").textContent = "Running";
   const useLlm = $("input[name=reader]:checked").value === "llm";
-  S.request = { xlsx_base64: S.rosterB64, replies: S.replies.filter((r) => String(r.text).trim() || r.from), host_messages: hostMsgs, use_llm: useLlm };
+  S.request = { ...S.rosterIn, replies: S.replies.filter((r) => String(r.text).trim() || r.from), host_messages: hostMsgs, use_llm: useLlm };
   try {
     const out = await api("simulate", S.request);
     S.run = out; if (!hostMsgs.length) { S.baseRun = out; S.hostMsgs = []; }
@@ -234,7 +246,7 @@ async function runEvent(hostMsgs = []) {
   finally { busy(btn, false); btn.querySelector(".btn-label").textContent = "Run the event"; }
 }
 function setSteps() {
-  const st = [true, !!S.rosterB64, !!S.run, S.hostMsgs.length > 0];
+  const st = [true, !!S.rosterIn, !!S.run, S.hostMsgs.length > 0];
   $$(".steps li").forEach((li, i) => {
     li.classList.toggle("done", st[i] && (i < 3 ? st[i + 1] : false));
     li.classList.toggle("on", st[i] && !(i < 3 && st[i + 1]));
@@ -552,9 +564,9 @@ function openSample(id) { location.hash = "#run"; loadSample(id, true); }
 function renderSampleGrid(filter = "all") {
   $("#sampleGrid").innerHTML = S.cases.filter((c) => filter === "all" || c.kind === filter).map((c) => `
     <div class="sample"><div class="row between"><span class="pill ${c.kind === "valid" ? "ok" : "bad"}">${c.kind === "valid" ? "Valid" : "Broken"}</span><span class="mono hint" style="margin:0">${esc(c.id)}</span></div>
-    <h4>${esc(c.title)}</h4><code>${esc(c.file)} · ${c.replies.length} repl${c.replies.length === 1 ? "y" : "ies"}</code>
+    <h4>${esc(c.title)}</h4><code>${esc((c.files || [c.file]).join(" + "))} · ${c.replies.length} repl${c.replies.length === 1 ? "y" : "ies"}</code>
     <p class="hint" style="margin:0">Expect: ${c.kind === "broken" ? `rejected, “${esc(c.expect.error)}”` : esc([c.expect.total != null ? `total ${c.expect.total}` : "", c.expect.escalations?.length ? `escalate ${c.expect.escalations.join(", ")}` : "", c.expect.waitlisted ? `waitlist ${c.expect.waitlisted.join(", ")}` : "", c.expect.max_total ? `≤ ${c.expect.max_total} seats` : "", c.expect.warning ? `warning “${c.expect.warning}”` : ""].filter(Boolean).join(" · ") || "processed")}</p>
-    <div class="row"><button class="btn primary sm" data-open="${esc(c.id)}" type="button">Run it</button><a class="btn ghost sm" href="/api/samples?file=${encodeURIComponent(c.file)}" download="${esc(c.file)}">Download</a></div></div>`).join("");
+    <div class="row"><button class="btn primary sm" data-open="${esc(c.id)}" type="button">Run it</button>${(c.files || [c.file]).map((f, i, all) => `<a class="btn ghost sm" href="/api/samples?file=${encodeURIComponent(f)}" download="${esc(f)}">Download${all.length > 1 ? ` ${i + 1}/${all.length}` : ""}</a>`).join("")}</div></div>`).join("");
 }
 $("#sampleGrid").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openSample(b.dataset.open); });
 $$("#page-rubric .seg button").forEach((b) => (b.onclick = () => { $$("#page-rubric .seg button").forEach((x) => x.classList.toggle("on", x === b)); renderSampleGrid(b.dataset.f); }));

@@ -1212,5 +1212,218 @@
    "error_count_min": 5,
    "host_told": true
   }
+ },
+ {
+  "id": "30",
+  "title": "Event and Guests uploaded as two separate files",
+  "file": "30a_event_only.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 2,
+    "from": "aarav.rao1@example.com",
+    "text": "Yes, coming with my wife"
+   },
+   {
+    "at": 3,
+    "from": "diya.mehta2@example.com",
+    "text": "Sorry, can't make it"
+   },
+   {
+    "at": 4,
+    "from": "kabir.iyer3@example.com",
+    "text": "Yes!"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "ATTENDING",
+     2
+    ],
+    "G002": [
+     "DECLINED",
+     0
+    ],
+    "G003": [
+     "ATTENDING",
+     1
+    ],
+    "G004": [
+     "NO_REPLY",
+     0
+    ]
+   },
+   "total": 3,
+   "line_count": 4,
+   "escalations": []
+  },
+  "files": [
+   "30a_event_only.xlsx",
+   "30b_guests_only.xlsx"
+  ]
+ },
+ {
+  "id": "31",
+  "title": "Guest list split over two files (VIPs + everyone else)",
+  "file": "31a_event_and_vips.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 2,
+    "from": "diya.mehta2@example.com",
+    "text": "Yes +1"
+   },
+   {
+    "at": 3,
+    "from": "kabir.iyer3@example.com",
+    "text": "Yes, just me"
+   },
+   {
+    "at": 5,
+    "from": "ananya.gupta4@example.com",
+    "text": "Yes, coming with my husband"
+   },
+   {
+    "at": 6,
+    "from": "rohan.patil5@example.com",
+    "text": "No thanks"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "lines": {
+    "G001": [
+     "NO_REPLY",
+     0
+    ],
+    "G002": [
+     "ATTENDING",
+     2
+    ],
+    "G003": [
+     "ATTENDING",
+     1
+    ],
+    "G004": [
+     "WAITLISTED",
+     0
+    ],
+    "G005": [
+     "DECLINED",
+     0
+    ]
+   },
+   "total": 3,
+   "line_count": 5,
+   "escalations": [
+    "G001"
+   ],
+   "waitlisted": [
+    "G004"
+   ]
+  },
+  "files": [
+   "31a_event_and_vips.xlsx",
+   "31b_more_guests.xlsx"
+  ]
+ },
+ {
+  "id": "32",
+  "title": "Separate files whose sheets are just called Sheet1",
+  "file": "32a_event_sheet1.xlsx",
+  "kind": "valid",
+  "replies": [
+   {
+    "at": 1,
+    "from": "aarav.rao1@example.com",
+    "text": "Yes, I'll be there"
+   },
+   {
+    "at": 1,
+    "from": "diya.mehta2@example.com",
+    "text": "Yes, I'll be there"
+   },
+   {
+    "at": 1,
+    "from": "kabir.iyer3@example.com",
+    "text": "Yes, I'll be there"
+   }
+  ],
+  "host_messages": [],
+  "expect": {
+   "total": 3,
+   "line_count": 3
+  },
+  "files": [
+   "32a_event_sheet1.xlsx",
+   "32b_guests_sheet1.xlsx"
+  ]
+ },
+ {
+  "id": "33",
+  "title": "Two files both have an Event sheet",
+  "file": "33a_full_workbook.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "More than one file has an 'Event' sheet",
+   "host_told": false
+  },
+  "files": [
+   "33a_full_workbook.xlsx",
+   "33b_second_event.xlsx"
+  ]
+ },
+ {
+  "id": "34",
+  "title": "Same guest appears in two guest files",
+  "file": "34a_event.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "duplicate guest_id 'G003'",
+   "host_told": true
+  },
+  "files": [
+   "34a_event.xlsx",
+   "34b_guests_part1.xlsx",
+   "34c_guests_part2.xlsx"
+  ]
+ },
+ {
+  "id": "35",
+  "title": "Two guest files but no Event file",
+  "file": "35a_guests_part1.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "none of the uploaded files has one",
+   "host_told": false
+  },
+  "files": [
+   "35a_guests_part1.xlsx",
+   "35b_guests_part2.xlsx"
+  ]
+ },
+ {
+  "id": "36",
+  "title": "One of the files is a CSV renamed to .xlsx",
+  "file": "36a_event.xlsx",
+  "kind": "broken",
+  "replies": [],
+  "host_messages": [],
+  "expect": {
+   "error": "'36b_guests_csv_renamed.xlsx': could not read it",
+   "host_told": true
+  },
+  "files": [
+   "36a_event.xlsx",
+   "36b_guests_csv_renamed.xlsx"
+  ]
  }
 ]

@@ -26,11 +26,19 @@ MAX_BODY = 8 * 1024 * 1024
 MAX_TEXT = 4000
 
 
-def _xlsx(body):
+def _b64(v):
     try:
-        return base64.b64decode(body.get("xlsx_base64") or "", validate=False)
+        return base64.b64decode(v or "", validate=False)
     except (ValueError, TypeError):
         return b"\x00"  # not base64: let the roster loader report "could not read the file"
+
+
+def _xlsx(body):
+    """One workbook in "xlsx_base64" (unchanged), or sheets split across "files": [{"name", "xlsx_base64"}]."""
+    files = body.get("files")
+    if "xlsx_base64" in body or not isinstance(files, list):
+        return _b64(body.get("xlsx_base64"))
+    return [(str(f.get("name") or ""), _b64(f.get("xlsx_base64"))) if isinstance(f, dict) else ("", b"\x00") for f in files]
 
 
 def _reader(use):
@@ -126,6 +134,9 @@ RUBRIC = [
         {"req": "Tolerates near-miss formats: header spelling, sheet names, numbers as text, blank rows, extra columns",
          "ev": ["sample:05", "sample:06", "sample:08", "sample:09", "test_app.Tolerant.test_messy_but_valid"]},
         {"req": "Handles a full-size event (120 guests, capacity 100)", "ev": ["sample:04"]},
+        {"req": "Also accepts the sheets as separate files: event file plus one or more guest files",
+         "ev": ["sample:30", "sample:31", "sample:32", "test_app.SplitFiles.test_files_list_runs_end_to_end",
+                "test_app.SplitFiles.test_single_upload_wins_when_both_sent"]},
         {"req": "Never crashes: 300 randomly generated events with random replies", "ev": ["test_app.Invariants.test_fuzz"]},
         {"req": "Accepts replies in loose shapes (email, Name <email>, guest ID, text/body, bad minutes)",
          "ev": ["test_app.Flow.test_sender_formats", "test_app.BadInput.test_bad_replies_do_not_crash"]},
@@ -162,6 +173,8 @@ RUBRIC = [
         {"req": "Bad VIP value, missing column, no event row, no event ID", "ev": ["sample:21", "sample:22", "sample:23", "sample:27"]},
         {"req": "Not an Excel file: CSV renamed, corrupt, zero bytes", "ev": ["sample:24", "sample:25", "sample:26", "test_app.BadInput.test_not_excel"]},
         {"req": "Many problems at once are all listed together", "ev": ["sample:29"]},
+        {"req": "Split-file mistakes: two Event sheets, a guest in two files, no Event file, one unreadable file",
+         "ev": ["sample:33", "sample:34", "sample:35", "sample:36", "test_app.SplitFiles.test_junk_entries_are_errors_not_crashes"]},
         {"req": "Unknown senders, replies after close, unreadable host messages",
          "ev": ["test_app.Flow.test_unknown_sender_and_late_reply_ignored", "test_app.HostLoop.test_host_garbage_gets_help"]},
     ]},
