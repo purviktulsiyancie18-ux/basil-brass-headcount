@@ -512,5 +512,24 @@ class GmailOAuth(unittest.TestCase):
             store.sent_today = orig
 
 
+
+class GeminiFailures(unittest.TestCase):
+    def test_a_failed_read_is_retried_later_not_cached(self):
+        calls = []
+        orig, prev = llm._call, llm.set_enabled(True)
+        try:
+            llm._call = lambda t: calls.append(t) or (None if len(calls) == 1 else {"intent": "yes"})
+            os_key = llm.os.environ.setdefault("GEMINI_API_KEY", "test")
+            self.assertIsNone(llm.classify("zz-retry-test"))
+            self.assertIsNone(llm.classify("zz-retry-test"))  # inside the retry window: not called again
+            llm.FAILED["zz-retry-test"] -= llm.RETRY_S + 1
+            self.assertEqual(llm.classify("zz-retry-test"), {"intent": "yes"})
+            self.assertEqual(len(calls), 2)
+        finally:
+            llm._call = orig
+            llm.set_enabled(prev)
+            llm.CACHE.pop("zz-retry-test", None)
+
+
 if __name__ == "__main__":
     unittest.main()

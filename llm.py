@@ -5,6 +5,7 @@ network, timeout, bad JSON, out-of-range values - returns None; the app never st
 """
 import json
 import os
+import time
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -24,6 +25,8 @@ INTENTS = {"yes", "no", "maybe", "none"}
 ENABLED = True  # process default; tests switch it off so results are deterministic
 _tl = threading.local()  # per-request override, so one request can't flip the reader for another
 CACHE, STATUS = {}, {"calls": 0, "failures": 0, "last_error": None}
+FAILED = {}  # text -> time of last failure; retried after RETRY_S, so one timeout is not remembered forever
+RETRY_S = 60
 _env = Path(__file__).parent / ".env"
 if _env.exists():  # local dev only; on Vercel the key comes from project env vars
     for line in _env.read_text().splitlines():
@@ -54,20 +57,29 @@ def classify(text):
     if not available():
         return None
     key = str(text)[:4000]
-    if key not in CACHE:
-        CACHE[key] = _call(key)
-    return CACHE[key]
+    if key not in CACHE and time.time() - FAILED.get(key, 0) > RETRY_S:
+        _keep(key, _call(key))
+    return CACHE.get(key)
+
+
+def _keep(key, result):
+    if result is None:
+        FAILED[key] = time.time()
+    else:
+        CACHE[key] = result
+        FAILED.pop(key, None)
 
 
 def prefetch(texts):
     """Read many replies in parallel so a 120-guest event fits inside one serverless request."""
     if not available():
         return
-    todo = list({str(t)[:4000] for t in texts if str(t).strip()} - set(CACHE))
+    todo = [t for t in {str(t)[:4000] for t in texts if str(t).strip()} - set(CACHE)
+            if time.time() - FAILED.get(t, 0) > RETRY_S]
     if todo:
         with ThreadPoolExecutor(max_workers=16) as pool:
             for t, r in zip(todo, pool.map(_call, todo)):
-                CACHE[t] = r
+                _keep(t, r)
 
 
 def _call(text):
