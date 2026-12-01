@@ -428,5 +428,67 @@ class SplitFiles(unittest.TestCase):
         self.assertTrue(any("x.xlsx" in e for e in out["errors"]), out["errors"])
 
 
+
+class GmailOAuth(unittest.TestCase):
+    """Connect-Gmail plumbing, all offline: state signing, cookie parsing, routing, and that a forged sid can't send."""
+
+    def setUp(self):
+        import os
+        self._env = {k: os.environ.get(k) for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")}
+        os.environ.update(GOOGLE_CLIENT_ID="cid.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET="test-secret")
+
+    def tearDown(self):
+        import os
+        for k, v in self._env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    def test_state_is_signed_and_expires(self):
+        import gmail
+        st = gmail.make_state(now=1000)
+        self.assertTrue(gmail.check_state(st, now=1100))
+        self.assertFalse(gmail.check_state(st, now=1000 + gmail.STATE_TTL + 1))
+        self.assertFalse(gmail.check_state("1000.deadbeef", now=1100))
+        self.assertFalse(gmail.check_state("", now=1100))
+
+    def test_only_registered_origins_are_used(self):
+        import gmail
+        self.assertEqual(gmail.redirect_uri("localhost:3017"), "http://localhost:3017/api/oauth_callback")
+        self.assertEqual(gmail.redirect_uri("evil.example.com"), gmail.PROD_ORIGIN + "/api/oauth_callback")
+        self.assertIn("gmail.send", gmail.auth_url("x"))
+        self.assertIn("Secure", gmail.set_cookie("s", "x.vercel.app"))
+        self.assertIn("Max-Age=0", gmail.set_cookie("", "x.vercel.app"))
+
+    def test_cookie_parsing(self):
+        import gmail
+        self.assertEqual(gmail.cookie_sid("a=1; bb_gmail=XYZ; b=2"), "XYZ")
+        self.assertIsNone(gmail.cookie_sid("a=1"))
+        self.assertIsNone(gmail.cookie_sid(""))
+
+    def test_query_string_cannot_forge_session(self):
+        import web
+        seen = {}
+        orig = web.ROUTES["gmail"]
+        web.ROUTES["gmail"] = lambda body, q: (seen.update(q) or (200, {}))
+        try:
+            web.dispatch("gmail", "GET", "/api/gmail?_sid=forged&_host=evil", b"", host="h", cookie="")
+        finally:
+            web.ROUTES["gmail"] = orig
+        self.assertEqual((seen["_sid"], seen["_host"]), ([None], ["h"]))
+
+    def test_callback_rejects_bad_state_and_cancel(self):
+        import web
+        for qs, why in (("?code=abc&state=1.bad", "expired"), ("?error=access_denied", "access_denied"), ("", "cancelled")):
+            code, _, _, hdr = web.dispatch("oauth_callback", "GET", "/api/oauth_callback" + qs, b"", host="h")
+            self.assertEqual(code, 302)
+            self.assertIn(f"gmail={why}", hdr["Location"])
+            self.assertNotIn("Set-Cookie", hdr)
+
+    def test_send_uses_given_transport(self):
+        import mailer
+        calls = []
+        r = mailer.send([{"to": "a@b.com", "subject": "s", "body": "b"}], lambda *a: calls.append(a) or {"ok": True, "via": "gmail"})
+        self.assertEqual((calls, r[0]["via"]), ([("a@b.com", "s", "b")], "gmail"))
+
+
 if __name__ == "__main__":
     unittest.main()

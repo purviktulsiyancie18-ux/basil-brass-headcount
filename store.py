@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS corrections (id serial PRIMARY KEY, created_at timest
   event_id text, guest_id text, host_status text, host_count int, system_status text, replies jsonb);
 CREATE TABLE IF NOT EXISTS email_log (id serial PRIMARY KEY, created_at timestamptz DEFAULT now(),
   event_id text, kind text, recipient text, subject text, ok boolean, provider_id text, error text);
+CREATE TABLE IF NOT EXISTS gmail_accounts (sid_hash text PRIMARY KEY, created_at timestamptz DEFAULT now(),
+  email text, refresh_token text);
 """
 LAST_ERROR = {"error": None}
 
@@ -77,3 +79,21 @@ def log_emails(rows):
 
 def ping():
     return _run(lambda con: con.run("SELECT 1")[0][0] == 1) is True
+
+
+# shortcut: refresh token stored as plain text in Neon (server-only); encrypt at rest if more people use this
+def save_gmail(sid_hash, email, refresh_token):
+    return _run(lambda con: con.run("INSERT INTO gmail_accounts (sid_hash, email, refresh_token) VALUES (:h, :e, :t) "
+                                    "ON CONFLICT (sid_hash) DO UPDATE SET email = :e, refresh_token = :t",
+                                    h=sid_hash, e=email, t=refresh_token) or True)
+
+
+def get_gmail(sid_hash):
+    """-> (email, refresh_token) or None (not connected, or the database is down)."""
+    rows = _run(lambda con: con.run("SELECT email, refresh_token FROM gmail_accounts WHERE sid_hash = :h "
+                                    "AND created_at > now() - interval '7 days'", h=sid_hash))
+    return tuple(rows[0]) if rows else None
+
+
+def delete_gmail(sid_hash):
+    return _run(lambda con: con.run("DELETE FROM gmail_accounts WHERE sid_hash = :h", h=sid_hash) or True)

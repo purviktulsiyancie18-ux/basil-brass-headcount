@@ -76,7 +76,7 @@ curl -s ${location.origin}/api/simulate -H 'Content-Type: application/json' \\
     const on = S.health.gemini;
     $("#readerChip").innerHTML = `<i class="led ${on ? "on" : "off"}"></i><span>${on ? "Gemini reader on" : "Rules reader (no model key)"}</span>`;
     if (!on) { const r = $("input[name=reader][value=llm]"); r.disabled = true; $("input[name=reader][value=rules]").checked = true; }
-    loadFeedback();
+    loadFeedback(); loadGmail();
   } catch (e) { $("#readerChip").innerHTML = `<i class="led off"></i><span>Server unreachable</span>`; }
   try {
     S.cases = (await api("samples")).cases;
@@ -361,12 +361,12 @@ function renderTab(tab) {
     $$("form.send-real", b).forEach((f) => (f.onsubmit = async (e) => {
       e.preventDefault();
       const m = run.outbox[+f.dataset.i], to = $("input", f).value.trim(), btn = $("button", f);
-      if (!confirm(`Send "${m.subject}" to ${to} through Resend? This is a real email.`)) return;
+      if (!confirm(`Send "${m.subject}" to ${to} ${S.gmail?.connected ? `from ${S.gmail.email}` : "through Resend"}? This is a real email.`)) return;
       busy(btn, true);
       try {
         const r = await api("send", { confirm: true, emails: [{ to, subject: m.subject, body: m.body, kind: m.kind, event_id: run.event_id }] });
         const x = r.results[0];
-        toast(x.ok ? `Sent to ${to}` : x.error);
+        toast(x.ok ? `Sent to ${to}${r.from ? ` from ${r.from}` : ""}` : x.error);
       } catch (err) { toast(err.message); } finally { busy(btn, false); }
     }));
     $$(".filters button", b).forEach((x) => (x.onclick = () => { $$(".filters button", b).forEach((y) => y.classList.toggle("on", y === x)); draw(x.dataset.k); }));
@@ -476,6 +476,20 @@ async function sendFixes(lines) {
   const opened = S.run.outbox.filter((m) => m.kind === "seat_opened" && m.at > S.run.close_at_minute);
   $("#fixResult").innerHTML = `<div class="alert ok"><b>Applied: revised report sent to ${esc(S.run.event.host_email)}</b>${lines.map(esc).join("<br>")}${opened.length ? `<br>Seat-opened email sent to ${opened.map((m) => esc(m.to)).join(", ")}.` : ""}<br>Logged in the feedback inbox below.</div>`;
   toast("Correction applied");
+}
+// Gmail: connect once, then "Send for real" goes out from the host's own Gmail (Resend otherwise).
+async function loadGmail() {
+  const said = new URLSearchParams(location.search).get("gmail");
+  if (said) { toast(said === "connected" ? "Gmail connected" : `Gmail not connected: ${said}`); history.replaceState(null, "", location.pathname); }
+  const c = $("#gmailChip");
+  if (!S.health?.gmail) return;
+  try { S.gmail = await api("gmail"); } catch { return; }
+  c.hidden = false;
+  c.innerHTML = S.gmail.connected
+    ? `<i class="led on"></i><span>Sending as ${esc(S.gmail.email)}</span><button class="linkish" id="gmailOff">Disconnect</button>`
+    : `<i class="led off"></i><a class="linkish" href="/api/oauth_start">Connect Gmail to send</a>`;
+  const off = $("#gmailOff");
+  if (off) off.onclick = async () => { await api("gmail", { disconnect: true }).catch(() => {}); toast("Gmail disconnected"); loadGmail(); };
 }
 async function loadFeedback() {
   if (!S.health?.database) return;

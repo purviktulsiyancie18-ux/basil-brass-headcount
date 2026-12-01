@@ -24,7 +24,7 @@ def send_one(to, subject, body):
                  "User-Agent": "basil-brass-headcount"})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
-            return {"ok": True, "id": json.loads(r.read() or b"{}").get("id")}
+            return {"ok": True, "id": json.loads(r.read() or b"{}").get("id"), "via": "resend"}
     except urllib.error.HTTPError as e:
         try:
             msg = json.loads(e.read() or b"{}").get("message")
@@ -35,8 +35,10 @@ def send_one(to, subject, body):
         return {"ok": False, "error": f"could not reach Resend: {e}"}
 
 
-def send(emails):
-    """emails: [{"to", "subject", "body", "kind"?, "event_id"?}] -> per-email results (never raises)."""
+def send(emails, send_one=None):
+    """emails: [{"to", "subject", "body", "kind"?, "event_id"?}] -> per-email results (never raises).
+    send_one: another transport (Gmail); default Resend."""
+    send_one = send_one or globals()["send_one"]
     out = []
     for m in emails[:MAX_PER_REQUEST]:
         to = str((m or {}).get("to") or "").strip()

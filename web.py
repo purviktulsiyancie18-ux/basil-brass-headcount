@@ -10,11 +10,12 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import app  # noqa: E402
+import gmail  # noqa: E402
 import llm  # noqa: E402
 import mailer  # noqa: E402
 import parse  # noqa: E402
@@ -49,7 +50,8 @@ def _reader(use):
 # ---------------- routes: (body, query) -> (status, obj) or (status, bytes, filename) ----------------
 def r_health(body, q):
     return 200, {"ok": True, "gemini": llm.configured(), "model": os.environ.get("LLM_MODEL", "gemini-3.8-flash"),
-                 "email": mailer.configured(), "database": store.configured()}
+                 "email": mailer.configured() or gmail.configured(), "resend": mailer.configured(),
+                 "gmail": gmail.configured() and store.configured(), "database": store.configured()}
 
 
 def r_simulate(body, q):
@@ -65,18 +67,64 @@ def r_simulate(body, q):
 
 def r_send(body, q):
     """Really send emails the user picked from a run's outbox. Explicit only: a run never emails anyone."""
-    if not mailer.configured():
-        return 503, {"ok": False, "error": "email is not configured (RESEND_API_KEY missing)"}
+    acct = _gmail_account(q)
+    if not acct and not mailer.configured():
+        return 503, {"ok": False, "error": "email is not configured: connect Gmail, or set RESEND_API_KEY"}
     emails = body.get("emails")
     if body.get("confirm") is not True or not isinstance(emails, list) or not emails:
         return 400, {"ok": False, "error": 'send needs {"confirm": true, "emails": [{"to", "subject", "body"}]}'}
     if not all(isinstance(m, dict) for m in emails):
         return 400, {"ok": False, "error": "each email must be an object"}
-    results = mailer.send(emails)
+    results = mailer.send(emails, gmail.sender(acct[1], acct[0]) if acct else None)
     store.log_emails(results)
     note = (f"Only the first {mailer.MAX_PER_REQUEST} emails were sent." if len(emails) > mailer.MAX_PER_REQUEST else None)
     return 200, {"ok": all(r["ok"] for r in results), "sent": sum(r["ok"] for r in results),
-                 "results": results, "note": note}
+                 "results": results, "note": note, "via": "gmail" if acct else "resend", "from": acct[0] if acct else None}
+
+
+# ---------------- Gmail OAuth: connect once, then "Send for real" goes out from the host's own Gmail ----------------
+def _gmail_account(q):
+    sid = q["_sid"][0]
+    return store.get_gmail(gmail.sid_hash(sid)) if sid and gmail.configured() else None
+
+
+def _redirect(to, cookie=None):
+    return 302, b"", None, {"Location": to, **({"Set-Cookie": cookie} if cookie else {})}
+
+
+def r_oauth_start(body, q):
+    if not (gmail.configured() and store.configured()):
+        return 503, {"ok": False, "error": "Gmail sign-in is not configured (GOOGLE_CLIENT_ID/SECRET and DATABASE_URL)"}
+    return _redirect(gmail.auth_url(q["_host"][0]))
+
+
+def r_oauth_callback(body, q):
+    host = q["_host"][0]
+    one = lambda k: (q.get(k) or [""])[0]  # noqa: E731
+    if one("error") or not one("code"):
+        return _redirect("/?gmail=" + quote(one("error") or "cancelled") + "#mail")
+    if not gmail.configured() or not gmail.check_state(one("state")):
+        return _redirect("/?gmail=expired#mail")
+    try:
+        email, refresh = gmail.exchange(one("code"), host)
+    except RuntimeError as e:
+        return _redirect("/?gmail=" + quote(str(e)[:120]) + "#mail")
+    sid, h = gmail.new_session()
+    if not store.save_gmail(h, email, refresh):
+        return _redirect("/?gmail=" + quote("could not save the connection: " + str(store.LAST_ERROR["error"])[:80]) + "#mail")
+    return _redirect("/?gmail=connected#mail", gmail.set_cookie(sid, host))
+
+
+def r_gmail(body, q):
+    """GET: who is connected in this browser. POST {"disconnect": true}: forget it."""
+    if body.get("disconnect") is True:
+        sid = q["_sid"][0]
+        if sid:
+            store.delete_gmail(gmail.sid_hash(sid))
+        return 200, {"ok": True, "connected": False}, None, {"Set-Cookie": gmail.set_cookie("", q["_host"][0])}
+    acct = _gmail_account(q)
+    return 200, {"ok": True, "configured": gmail.configured() and store.configured(),
+                 "connected": bool(acct), "email": acct[0] if acct else None}
 
 
 def r_feedback(body, q):
@@ -215,11 +263,13 @@ def r_rubric(body, q):
 
 ROUTES = {"health": r_health, "simulate": r_simulate, "validate": r_validate, "samples": r_samples,
           "template": r_template, "reader": r_reader, "evals": r_evals, "rubric": r_rubric,
-          "send": r_send, "feedback": r_feedback}
+          "send": r_send, "feedback": r_feedback,
+          "oauth_start": r_oauth_start, "oauth_callback": r_oauth_callback, "gmail": r_gmail}
 
 
-def dispatch(name, method, path_qs, raw):
+def dispatch(name, method, path_qs, raw, host="", cookie=""):
     q = parse_qs(urlparse(path_qs).query)
+    q["_host"], q["_sid"] = [host or ""], [gmail.cookie_sid(cookie)]  # set last, so a query string can't forge them
     if name not in ROUTES:
         return 404, {"ok": False, "error": f"unknown endpoint /api/{name}"}
     if len(raw) > MAX_BODY:
@@ -240,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
     """Used both by Vercel (one function per file, see api/) and the local dev server."""
     route = None
 
-    def _send(self, code, payload, filename=None, ctype="application/json"):
+    def _send(self, code, payload, filename=None, ctype="application/json", headers=None):
         if isinstance(payload, (bytes, bytearray)):
             data = bytes(payload)
             ctype = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if filename else ctype
@@ -253,14 +303,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
 
     def _api(self, method):
         name = self.route or urlparse(self.path).path.rstrip("/").split("/")[-1]
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0)) if method == "POST" else b""
-        res = dispatch(name, method, self.path, raw)
-        self._send(res[0], res[1], res[2] if len(res) > 2 else None)
+        res = dispatch(name, method, self.path, raw, self.headers.get("Host", ""), self.headers.get("Cookie", ""))
+        self._send(res[0], res[1], res[2] if len(res) > 2 else None, headers=res[3] if len(res) > 3 else None)
 
     def do_OPTIONS(self):
         self.send_response(204)
