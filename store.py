@@ -37,7 +37,10 @@ def _run(fn):
     if not configured():
         return None
     try:
-        con = _connect()
+        try:
+            con = _connect()
+        except Exception:  # noqa: BLE001  Neon's free tier sleeps when idle; the first connect can time out
+            con = _connect()
         try:
             for stmt in filter(str.strip, SCHEMA.split(";")):
                 con.run(stmt)  # shortcut: idempotent DDL on every call, move to a migration if traffic grows
