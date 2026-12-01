@@ -361,12 +361,13 @@ function renderTab(tab) {
     $$("form.send-real", b).forEach((f) => (f.onsubmit = async (e) => {
       e.preventDefault();
       const m = run.outbox[+f.dataset.i], to = $("input", f).value.trim(), btn = $("button", f);
-      if (!confirm(`Send "${m.subject}" to ${to} ${S.gmail?.connected ? `from ${S.gmail.email}` : "through Resend"}? This is a real email.`)) return;
+      if (!confirm(`Send "${m.subject}" to ${to} ${S.gmail?.connected ? `from ${S.gmail.email}` : S.gmail?.shared_from ? `from ${S.gmail.shared_from}` : "through Resend"}? This is a real email.`)) return;
       busy(btn, true);
       try {
-        const r = await api("send", { confirm: true, emails: [{ to, subject: m.subject, body: m.body, kind: m.kind, event_id: run.event_id }] });
+        const r = await api("send", { ...S.rosterIn, confirm: true, emails: [{ to, subject: m.subject, body: m.body, kind: m.kind, event_id: run.event_id }] });
         const x = r.results[0];
         toast(x.ok ? `Sent to ${to}${r.from ? ` from ${r.from}` : ""}` : x.error);
+        if (r.via === "gmail-shared") loadGmail();
       } catch (err) { toast(err.message); } finally { busy(btn, false); }
     }));
     $$(".filters button", b).forEach((x) => (x.onclick = () => { $$(".filters button", b).forEach((y) => y.classList.toggle("on", y === x)); draw(x.dataset.k); }));
@@ -487,7 +488,9 @@ async function loadGmail() {
   c.hidden = false;
   c.innerHTML = S.gmail.connected
     ? `<i class="led on"></i><span>Sending as ${esc(S.gmail.email)}</span><button class="linkish" id="gmailOff">Disconnect</button>`
-    : `<i class="led off"></i><a class="linkish" href="/api/oauth_start">Connect Gmail to send</a>`;
+    : S.gmail.shared_from
+      ? `<i class="led on"></i><span title="Visitors can email the guests in their sheet from this address">Sends from ${esc(S.gmail.shared_from)} · ${S.gmail.shared_left ?? "?"} left today</span>`
+      : `<i class="led off"></i><a class="linkish" href="/api/oauth_start">Connect Gmail to send</a>`;
   const off = $("#gmailOff");
   if (off) off.onclick = async () => { await api("gmail", { disconnect: true }).catch(() => {}); toast("Gmail disconnected"); loadGmail(); };
 }

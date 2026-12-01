@@ -65,21 +65,58 @@ def r_simulate(body, q):
     return 200, out
 
 
+SHARED_DAILY = 50  # sends from the owner's Gmail by visitors, all visitors together, rolling 24h
+# shortcut: count-then-send, so simultaneous requests can overshoot by up to 10; lock in SQL if abused
+
+
 def r_send(body, q):
-    """Really send emails the user picked from a run's outbox. Explicit only: a run never emails anyone."""
-    acct = _gmail_account(q)
-    if not acct and not mailer.configured():
-        return 503, {"ok": False, "error": "email is not configured: connect Gmail, or set RESEND_API_KEY"}
+    """Really send emails the user picked from a run's outbox. Explicit only: a run never emails anyone.
+
+    Transport: this browser's own Gmail > the owner's Gmail (visitors: sheet addresses only, capped) > Resend.
+    """
     emails = body.get("emails")
     if body.get("confirm") is not True or not isinstance(emails, list) or not emails:
         return 400, {"ok": False, "error": 'send needs {"confirm": true, "emails": [{"to", "subject", "body"}]}'}
     if not all(isinstance(m, dict) for m in emails):
         return 400, {"ok": False, "error": "each email must be an object"}
-    results = mailer.send(emails, gmail.sender(acct[1], acct[0]) if acct else None)
+    acct, via = _gmail_account(q), "gmail"
+    if not acct and gmail.configured():
+        acct, via = store.get_gmail(store.OWNER), "gmail-shared"
+    if not acct and not mailer.configured():
+        return 503, {"ok": False, "error": "email is not configured: connect Gmail, or set RESEND_API_KEY"}
+    emails = emails[:mailer.MAX_PER_REQUEST]
+    refused = []
+    if via == "gmail-shared" and acct:
+        emails, refused = _shared_allowance(body, emails)
+    results = mailer.send(emails, gmail.sender(acct[1], acct[0]) if acct else None) if emails else []
+    for r in results:
+        r["via"] = via if acct else "resend"
     store.log_emails(results)
-    note = (f"Only the first {mailer.MAX_PER_REQUEST} emails were sent." if len(emails) > mailer.MAX_PER_REQUEST else None)
-    return 200, {"ok": all(r["ok"] for r in results), "sent": sum(r["ok"] for r in results),
-                 "results": results, "note": note, "via": "gmail" if acct else "resend", "from": acct[0] if acct else None}
+    results += refused
+    note = (f"Only the first {mailer.MAX_PER_REQUEST} emails are sent per request." if len(body["emails"]) > mailer.MAX_PER_REQUEST else None)
+    return 200, {"ok": bool(results) and all(r["ok"] for r in results), "sent": sum(r["ok"] for r in results),
+                 "results": results, "note": note, "via": via if acct else "resend", "from": acct[0] if acct else None}
+
+
+def _shared_allowance(body, emails):
+    """Visitors sending from the owner's Gmail: only to guests in the sheet sent with the request, within the daily cap."""
+    try:
+        _, guests, errors, _ = roster.load(_xlsx(body))
+    except Exception:  # noqa: BLE001  a bad sheet just means no allowed recipients
+        guests, errors = [], ["unreadable"]
+    allowed = set() if errors else {g["email"] for g in guests}
+    used = store.sent_today("gmail-shared")
+    left = 0 if used is None else max(0, SHARED_DAILY - used)
+    ok, refused = [], []
+    for m in emails:
+        to = str(m.get("to") or "").strip().lower()
+        why = ("not a guest in the uploaded sheet" if to not in allowed
+               else "daily limit reached" if len(ok) >= left else None)
+        if why:
+            refused.append({"to": to, "subject": str(m.get("subject") or "")[:300], "ok": False, "error": why})
+        else:
+            ok.append(m)
+    return ok, refused
 
 
 # ---------------- Gmail OAuth: connect once, then "Send for real" goes out from the host's own Gmail ----------------
@@ -110,6 +147,9 @@ def r_oauth_callback(body, q):
     except RuntimeError as e:
         return _redirect("/?gmail=" + quote(str(e)[:120]) + "#mail")
     sid, h = gmail.new_session()
+    owner = store.get_gmail(store.OWNER)
+    if not owner or owner[0] == email:  # first to connect becomes the sender for everyone; the same person can renew
+        store.save_gmail(store.OWNER, email, refresh)
     if not store.save_gmail(h, email, refresh):
         return _redirect("/?gmail=" + quote("could not save the connection: " + str(store.LAST_ERROR["error"])[:80]) + "#mail")
     return _redirect("/?gmail=connected#mail", gmail.set_cookie(sid, host))
@@ -122,12 +162,19 @@ def r_gmail(body, q):
         return ROUTES["oauth_" + op](body, q)
     if body.get("disconnect") is True:
         sid = q["_sid"][0]
+        acct, owner = _gmail_account(q), store.get_gmail(store.OWNER)
+        if acct and owner and acct[0] == owner[0]:  # the owner disconnecting stops sending for everyone
+            store.delete_gmail(store.OWNER)
         if sid:
             store.delete_gmail(gmail.sid_hash(sid))
         return 200, {"ok": True, "connected": False}, None, {"Set-Cookie": gmail.set_cookie("", q["_host"][0])}
     acct = _gmail_account(q)
+    owner = store.get_gmail(store.OWNER) if gmail.configured() else None
+    used = store.sent_today("gmail-shared") if owner else None
     return 200, {"ok": True, "configured": gmail.configured() and store.configured(),
-                 "connected": bool(acct), "email": acct[0] if acct else None}
+                 "connected": bool(acct), "email": acct[0] if acct else None,
+                 "shared_from": owner[0] if owner else None,
+                 "shared_left": None if used is None else max(0, SHARED_DAILY - used)}
 
 
 def r_feedback(body, q):

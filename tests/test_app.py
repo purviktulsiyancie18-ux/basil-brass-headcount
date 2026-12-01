@@ -490,5 +490,27 @@ class GmailOAuth(unittest.TestCase):
         self.assertEqual((calls, r[0]["via"]), ([("a@b.com", "s", "b")], "gmail"))
 
 
+    def test_visitors_only_reach_sheet_guests_within_daily_cap(self):
+        import base64
+        import store
+        import web
+        body = {"xlsx_base64": base64.b64encode((ROOT / "sample.xlsx").read_bytes()).decode()}
+        guest = {"to": "Neha.Joshi@example.com ", "subject": "s", "body": "b"}
+        stranger = {"to": "someone@else.com", "subject": "s", "body": "b"}
+        orig = store.sent_today
+        try:
+            store.sent_today = lambda via: 0
+            ok, refused = web._shared_allowance(body, [guest, stranger])
+            self.assertEqual((len(ok), [r["error"] for r in refused]), (1, ["not a guest in the uploaded sheet"]))
+            store.sent_today = lambda via: web.SHARED_DAILY
+            ok, refused = web._shared_allowance(body, [guest])
+            self.assertEqual((ok, refused[0]["error"]), ([], "daily limit reached"))
+            store.sent_today = lambda via: None  # database down: fail closed
+            self.assertEqual(web._shared_allowance(body, [guest])[0], [])
+            self.assertEqual(web._shared_allowance({}, [guest])[0], [])  # no sheet, no recipients
+        finally:
+            store.sent_today = orig
+
+
 if __name__ == "__main__":
     unittest.main()

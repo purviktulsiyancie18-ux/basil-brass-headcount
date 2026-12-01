@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS email_log (id serial PRIMARY KEY, created_at timestam
   event_id text, kind text, recipient text, subject text, ok boolean, provider_id text, error text);
 CREATE TABLE IF NOT EXISTS gmail_accounts (sid_hash text PRIMARY KEY, created_at timestamptz DEFAULT now(),
   email text, refresh_token text);
+ALTER TABLE email_log ADD COLUMN IF NOT EXISTS via text;
 """
 LAST_ERROR = {"error": None}
 
@@ -70,8 +71,8 @@ def list_corrections(limit=200):
 def log_emails(rows):
     def f(con):
         for r in rows:
-            con.run("INSERT INTO email_log (event_id, kind, recipient, subject, ok, provider_id, error) "
-                    "VALUES (:e, :k, :t, :s, :ok, :p, :err)", e=r.get("event_id"), k=r.get("kind"), t=r["to"],
+            con.run("INSERT INTO email_log (event_id, kind, recipient, subject, ok, provider_id, error, via) "
+                    "VALUES (:e, :k, :t, :s, :ok, :p, :err, :v)", v=r.get("via"), e=r.get("event_id"), k=r.get("kind"), t=r["to"],
                     s=r.get("subject"), ok=r["ok"], p=r.get("id"), err=r.get("error"))
         return len(rows)
     return _run(f) if rows else 0
@@ -84,7 +85,7 @@ def ping():
 # shortcut: refresh token stored as plain text in Neon (server-only); encrypt at rest if more people use this
 def save_gmail(sid_hash, email, refresh_token):
     return _run(lambda con: con.run("INSERT INTO gmail_accounts (sid_hash, email, refresh_token) VALUES (:h, :e, :t) "
-                                    "ON CONFLICT (sid_hash) DO UPDATE SET email = :e, refresh_token = :t",
+                                    "ON CONFLICT (sid_hash) DO UPDATE SET email = :e, refresh_token = :t, created_at = now()",
                                     h=sid_hash, e=email, t=refresh_token) or True)
 
 
@@ -97,3 +98,13 @@ def get_gmail(sid_hash):
 
 def delete_gmail(sid_hash):
     return _run(lambda con: con.run("DELETE FROM gmail_accounts WHERE sid_hash = :h", h=sid_hash) or True)
+
+
+OWNER = "owner"  # the row whose Gmail sends for every visitor
+
+
+def sent_today(via):
+    """Successful sends with this transport in the last 24 hours; None if the database is down (callers fail closed)."""
+    rows = _run(lambda con: con.run("SELECT count(*) FROM email_log WHERE via = :v AND ok "
+                                    "AND created_at > now() - interval '1 day'", v=via))
+    return rows[0][0] if rows else None
