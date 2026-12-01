@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS gmail_accounts (sid_hash text PRIMARY KEY, created_at
 ALTER TABLE email_log ADD COLUMN IF NOT EXISTS via text;
 """
 LAST_ERROR = {"error": None}
+_READY = {"schema": False}
 
 
 def configured():
@@ -29,7 +30,7 @@ def _connect():
     import pg8000.native
     u = urlparse(os.environ["DATABASE_URL"])
     return pg8000.native.Connection(user=unquote(u.username or ""), password=unquote(u.password or ""),
-                                    host=u.hostname, port=u.port or 5432, database=u.path.lstrip("/"),
+                                    host=u.hostname.replace("-pooler.", "."), port=u.port or 5432, database=u.path.lstrip("/"),
                                     ssl_context=ssl.create_default_context(), timeout=8)
 
 
@@ -42,8 +43,10 @@ def _run(fn):
         except Exception:  # noqa: BLE001  Neon's free tier sleeps when idle; the first connect can time out
             con = _connect()
         try:
-            for stmt in filter(str.strip, SCHEMA.split(";")):
-                con.run(stmt)  # shortcut: idempotent DDL on every call, move to a migration if traffic grows
+            if not _READY["schema"]:  # once per process; the ALTER takes a table lock
+                for stmt in filter(str.strip, SCHEMA.split(";")):
+                    con.run(stmt)
+                _READY["schema"] = True
             return fn(con)
         finally:
             con.close()
