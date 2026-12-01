@@ -117,6 +117,9 @@ def r_oauth_callback(body, q):
 
 def r_gmail(body, q):
     """GET: who is connected in this browser. POST {"disconnect": true}: forget it."""
+    op = (q.get("op") or [""])[0]  # Hobby plan caps functions at 12, so vercel.json rewrites oauth_* here
+    if op in ("start", "callback"):
+        return ROUTES["oauth_" + op](body, q)
     if body.get("disconnect") is True:
         sid = q["_sid"][0]
         if sid:

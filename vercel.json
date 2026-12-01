@@ -5,5 +5,15 @@
       "maxDuration": 60,
       "includeFiles": "{*.py,*.xlsx,evals/**,samples/**,tests/**}"
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/oauth_start",
+      "destination": "/api/gmail?op=start"
+    },
+    {
+      "source": "/api/oauth_callback",
+      "destination": "/api/gmail?op=callback"
+    }
+  ]
 }
