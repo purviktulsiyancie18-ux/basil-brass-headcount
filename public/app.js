@@ -498,7 +498,7 @@ async function loadFeedback() {
   if (!S.health?.database) return;
   try {
     const r = await api("feedback");
-    if (r.shared) { S.shared = true; S.feedback = r.items; $("#fbClear").hidden = true; $("#fbScope").textContent = "Shared database, newest first"; renderFeedback(); }
+    if (r.shared) { S.shared = true; S.feedback = (r.items || []).map((f) => ({ ...f, replies: f.replies || [] })); $("#fbClear").hidden = true; $("#fbScope").textContent = "Shared database, newest first"; renderFeedback(); }
   } catch (e) { $("#fbScope").textContent = `Shared inbox unavailable (${e.message}); showing this browser only`; }
 }
 function renderFeedback() {
@@ -557,7 +557,7 @@ $("#playBtn").onclick = async () => {
 $("#rubricBtn").onclick = () => runRubric();
 async function runRubric() {
   const btn = $("#rubricBtn"); busy(btn, true);
-  $("#scoreHead").textContent = "Running the full suite…"; $("#scoreSub").textContent = "42 unit tests, 33 sample files, the reader eval.";
+  $("#scoreHead").textContent = "Running the full suite…"; $("#scoreSub").textContent = "Unit tests, 40 sample files and the reader eval.";
   if (!S.rubric) $("#rubricBody").innerHTML = `<article class="card"><div class="skeleton"></div><div class="skeleton" style="width:80%"></div><div class="skeleton" style="width:60%"></div></article>`;
   try {
     const r = S.rubric = await api("rubric", {});
