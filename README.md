@@ -2,6 +2,16 @@
 
 The host uploads one event's roster (.xlsx). The app emails every guest, chases the ones who stay silent, reads their replies, seats people up to venue capacity, and sends the host one **Final headcount** email when the RSVP window closes. It writes only to guests and the host, never to the caterer: the host checks the report and forwards it.
 
+## Live site and real email
+
+**https://basil-brass-headcount-purvik.vercel.app** (no login). Demo video: `/demo.mp4`.
+
+- Upload the template (or pick a sample), type any guest replies, press **Run event**.
+- When the run closes, the host named in the Event sheet **really receives** the `[EV-xx] Final headcount` email and any `[EV-xx] ESCALATION [Gxxx]` emails, sent from the site owner's Gmail. If the file is broken, the host instead gets one email listing what's wrong, and no guest is emailed.
+- Placeholder hosts (`@example.com`, `.test`, `.invalid`) are not emailed; the page says so. Put your own address in `host_email` to receive the report.
+- Guests are never emailed by a run (the replies are simulated on the page); each guest email has a **Send for real** button. Real sends are limited to addresses in the uploaded sheet, 50 per day in total, and the same run isn't emailed twice within 10 minutes.
+- `POST /api/simulate` does the same for scripts; add `"deliver": false` to skip the real host email.
+
 ## Run
 
 ```bash
@@ -9,7 +19,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python app.py validate sample.xlsx
 .venv/bin/python app.py run sample.xlsx replies.json      # whole event in one go, JSON out
 .venv/bin/python app.py serve --port 8000                 # upload page + HTTP API, real-time clock
-.venv/bin/python -m unittest discover -s tests -v         # 42 end-to-end + edge-case tests
+.venv/bin/python -m unittest discover -s tests -v         # 60 end-to-end + edge-case tests
 .venv/bin/python evals/run_evals.py                        # reply-reader eval (tuning set)
 .venv/bin/python evals/run_evals.py evals/heldout_cases.json   # held-out set, written blind
 ```

@@ -501,7 +501,7 @@ class GmailOAuth(unittest.TestCase):
         try:
             store.sent_today = lambda via: 0
             ok, refused = web._shared_allowance(body, [guest, stranger])
-            self.assertEqual((len(ok), [r["error"] for r in refused]), (1, ["not a guest in the uploaded sheet"]))
+            self.assertEqual((len(ok), [r["error"] for r in refused]), (1, ["not a guest or the host in the uploaded sheet"]))
             store.sent_today = lambda via: web.SHARED_DAILY
             ok, refused = web._shared_allowance(body, [guest])
             self.assertEqual((ok, refused[0]["error"]), ([], "daily limit reached"))
@@ -530,6 +530,64 @@ class GmailOAuth(unittest.TestCase):
             self.assertEqual(gone, [store.OWNER])
         finally:
             store.get_gmail, store.delete_gmail, store.log_emails, store.sent_today, gmail.sender = saved
+
+
+
+class HostDelivery(unittest.TestCase):
+    """A run really emails the host (never guests) from the owner's Gmail, unless the address is a placeholder."""
+
+    def _xlsx(self, host, guests=True):
+        import io, openpyxl, base64
+        wb = openpyxl.load_workbook(ROOT / "sample.xlsx")
+        wb["Event"]["D2"] = host
+        if not guests:
+            wb["Guests"].delete_rows(2, 10)
+        buf = io.BytesIO(); wb.save(buf)
+        return base64.b64encode(buf.getvalue()).decode()
+
+    def _run(self, body):
+        import json, web
+        return web.dispatch("simulate", "POST", "/api/simulate", json.dumps(body).encode(), host="h")[1]
+
+    def setUp(self):
+        import web, store, gmail, llm
+        llm.set_enabled(False)
+        self.sent = []
+        self.saved = (store.get_gmail, store.sent_today, store.log_emails, gmail.sender, gmail.configured)
+        store.get_gmail = lambda h: ("owner@gmail.com", "rt") if h == store.OWNER else None
+        store.sent_today = lambda via: 0
+        store.log_emails = lambda rows: None
+        gmail.configured = lambda: True
+        gmail.sender = lambda rt, frm: (lambda to, s, b: self.sent.append((to, s)) or {"ok": True})
+        web._DELIVERED.clear()
+
+    def tearDown(self):
+        import store, gmail
+        store.get_gmail, store.sent_today, store.log_emails, gmail.sender, gmail.configured = self.saved
+
+    def test_real_host_gets_final_and_escalation_only(self):
+        out = self._run({"xlsx_base64": self._xlsx("boss@realco.in")})
+        d = out["host_delivery"]
+        self.assertEqual(d["sent"], 2, d)
+        self.assertEqual({to for to, _ in self.sent}, {"boss@realco.in"})
+        self.assertTrue(any(s.endswith("Final headcount") for _, s in self.sent))
+        self.assertTrue(all(s.startswith("[EV-01]") for _, s in self.sent))
+        again = self._run({"xlsx_base64": self._xlsx("boss@realco.in")})["host_delivery"]
+        self.assertEqual((again["sent"], len(self.sent)), (0, 2))  # same run twice: no duplicate email
+
+    def test_placeholder_host_is_not_emailed(self):
+        d = self._run({"xlsx_base64": self._xlsx("host@example.com")})["host_delivery"]
+        self.assertEqual((d["sent"], self.sent), (0, []))
+        self.assertIn("placeholder", d["why"])
+
+    def test_bad_file_tells_real_host_and_no_guest(self):
+        out = self._run({"xlsx_base64": self._xlsx("boss@realco.in", guests=False)})
+        self.assertFalse(out["ok"])
+        self.assertEqual([to for to, _ in self.sent], ["boss@realco.in"])
+
+    def test_deliver_false_sends_nothing(self):
+        out = self._run({"xlsx_base64": self._xlsx("boss@realco.in"), "deliver": False})
+        self.assertNotIn("host_delivery", out); self.assertEqual(self.sent, [])
 
 
 class GeminiFailures(unittest.TestCase):

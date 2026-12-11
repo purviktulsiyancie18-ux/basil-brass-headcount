@@ -261,6 +261,14 @@ function countBy(run) {
   return c;
 }
 
+function deliveryNote(run) {
+  const d = run.host_delivery;
+  if (!d || !d.to) return "";
+  return d.sent
+    ? `<div class="alert ok"><b>Emailed for real to ${esc(d.to)}</b>${d.sent} email${d.sent > 1 ? "s" : ""}: ${d.subjects.slice(0, d.sent).map(esc).join(" · ")}. Check that inbox (and spam).${d.why ? ` ${esc(d.why)}` : ""}</div>`
+    : `<div class="alert info"><b>Not emailed for real</b>${esc(d.why || "")}</div>`;
+}
+
 function renderResults() {
   const run = S.run, el = $("#results"); el.hidden = false;
   if (!run.ok) {
@@ -268,6 +276,7 @@ function renderResults() {
     el.innerHTML = `
       <div class="banner err"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></svg>
         <div><b>File rejected. No guest was emailed.</b><small>${run.errors.length} problem${run.errors.length > 1 ? "s" : ""} to fix, then upload again.</small></div></div>
+      ${deliveryNote(run)}
       <div class="grid-2">
         <article class="card"><header class="card-h"><div><h2>What's wrong</h2></div></header>
           <ul class="notes">${run.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>
@@ -287,6 +296,7 @@ function renderResults() {
     <div class="banner ok"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
       <div><b>${revised ? "Revised headcount sent" : "RSVP window closed"} · ${total} of ${cap} seats</b>
       <small>${esc(fm?.subject || "")} → ${esc(run.event.host_email)} · ${run.outbox.length} emails · read by ${run.reader === "gemini" ? "Gemini + rules guard" : "rules"} · ${run.ms} ms</small></div></div>
+    ${deliveryNote(run)}
     ${run.warnings.length ? `<div class="alert warn"><b>Heads up</b><ul>${run.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
     <div class="kpis">
       <div class="kpi"><span>Seats confirmed</span><b>${total}</b> <small>/ ${cap}</small><div class="bar ${pct >= 100 ? "full" : ""}"><i style="width:${pct}%"></i></div></div>

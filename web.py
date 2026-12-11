@@ -4,8 +4,10 @@
 Every endpoint takes JSON and returns JSON, so an automated test script can drive it directly.
 """
 import base64
+import hashlib
 import json
 import os
+import re
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,7 +64,58 @@ def r_simulate(body, q):
     out["llm_status"] = dict(llm.STATUS)
     if out.get("feedback"):  # host corrections go to the shared inbox (Neon) when it is configured
         out["feedback_saved"] = store.save_corrections(out["feedback"])
+    if body.get("deliver") is not False:
+        out["host_delivery"] = _deliver_to_host(body, out)
     return 200, out
+
+
+HOST_KINDS = {"final", "escalation", "roster_error", "host_help"}
+PLACEHOLDER = re.compile(r"@(?:[^@]*\.)?(?:example\.(?:com|org|net)|test|invalid|localhost|example)$", re.I)
+_DELIVERED = {}  # run fingerprint -> time, so re-running the same file and replies doesn't email the host twice
+
+
+def _deliver_to_host(body, out):
+    """The brief's promise made real: the host's own emails (Final headcount, ESCALATION, or what's wrong with
+    the file) really go out from the owner's Gmail. Guests are never emailed by a run."""
+    msgs = [m for m in out.get("outbox") or [] if m.get("kind") in HOST_KINDS]
+    host = msgs[0]["to"] if msgs else None
+    res = {"to": host, "sent": 0, "subjects": [m["subject"] for m in msgs]}
+    if not host:
+        return {**res, "why": "The file has no usable host email, so there is no one to email."}
+    if PLACEHOLDER.search(host):
+        return {**res, "why": f"{host} is a placeholder address, so nothing was emailed. Put a real host email in the Event sheet to receive the report."}
+    acct = store.get_gmail(store.OWNER) if gmail.configured() else None
+    if not acct:
+        return {**res, "why": "Real email is off right now (the sender Gmail isn't connected). Everything the host would receive is shown on this page."}
+    key = hashlib.sha256(json.dumps([body.get("xlsx_base64"), body.get("files"), body.get("replies"),
+                                     body.get("host_messages")], sort_keys=True, default=str).encode()).hexdigest()
+    now = time.time()
+    if now - _DELIVERED.get(key, 0) < 600:
+        return {**res, "why": f"Already emailed to {host} for this exact run in the last 10 minutes."}
+    used = store.sent_today("gmail-shared")
+    if used is None or used + len(msgs) > SHARED_DAILY:
+        return {**res, "why": "Today's email allowance is used up, so nothing was emailed. The report is shown here."}
+    results = mailer.send(msgs, gmail.sender(acct[1], acct[0]))
+    for r in results:
+        r["via"] = "gmail-shared"
+    _forget_dead_token(results, store.OWNER)
+    store.log_emails(results)
+    sent = sum(r["ok"] for r in results)
+    if sent:
+        _DELIVERED[key] = now
+    return {**res, "sent": sent, "from": acct[0],
+            "why": None if sent == len(msgs) else "; ".join(sorted({str(r.get("error")) for r in results if not r["ok"]}))}
+
+
+def _forget_dead_token(results, sid_hash):
+    """Google refused the token: say so plainly and drop it, so the page shows 'not connected' instead of failing again."""
+    dead = False
+    for r in results:
+        err = str(r.get("error") or "")
+        if "invalid_grant" in err or "expired or revoked" in err:
+            dead, r["error"] = True, "The sender Gmail connection has expired, so nothing was sent. The site owner needs to click Connect Gmail again."
+    if dead:
+        store.delete_gmail(sid_hash)
 
 
 SHARED_DAILY = 50  # sends from the owner's Gmail by visitors, all visitors together, rolling 24h
@@ -89,16 +142,13 @@ def r_send(body, q):
     if via == "gmail-shared" and acct:
         emails, refused = _shared_allowance(body, emails)
     results = mailer.send(emails, gmail.sender(acct[1], acct[0]) if acct else None) if emails else []
-    dead = False
     for r in results:
         r["via"] = via if acct else "resend"
         err = str(r.get("error") or "")
-        if acct and ("invalid_grant" in err or "expired or revoked" in err):
-            dead, r["error"] = True, "The host's Gmail connection has expired, so nothing was sent. The host needs to click Connect Gmail again."
-        elif not acct and ("testing email" in err or "own email address" in err):
-            r["error"] = "Real sending is off: the host's Gmail isn't connected right now, so nothing was sent. The run, the report and every email are still shown here."
-    if dead:  # forget the dead token so the page shows "not connected" instead of failing again
-        store.delete_gmail(store.OWNER if via == "gmail-shared" else gmail.sid_hash(q["_sid"][0]))
+        if not acct and ("testing email" in err or "own email address" in err):
+            r["error"] = "Real sending is off: the sender Gmail isn't connected right now, so nothing was sent. The run, the report and every email are still shown here."
+    if acct:
+        _forget_dead_token(results, store.OWNER if via == "gmail-shared" else gmail.sid_hash(q["_sid"][0]))
     store.log_emails(results)
     results += refused
     note = (f"Only the first {mailer.MAX_PER_REQUEST} emails are sent per request." if len(body["emails"]) > mailer.MAX_PER_REQUEST else None)
@@ -107,18 +157,21 @@ def r_send(body, q):
 
 
 def _shared_allowance(body, emails):
-    """Visitors sending from the owner's Gmail: only to guests in the sheet sent with the request, within the daily cap."""
+    """Visitors sending from the owner's Gmail: only to the guests and host in the sheet sent with the request,
+    within the daily cap."""
     try:
-        _, guests, errors, _ = roster.load(_xlsx(body))
+        event, guests, errors, _ = roster.load(_xlsx(body))
     except Exception:  # noqa: BLE001  a bad sheet just means no allowed recipients
-        guests, errors = [], ["unreadable"]
+        event, guests, errors = None, [], ["unreadable"]
     allowed = set() if errors else {g["email"] for g in guests}
+    if event and event.get("host_email"):  # the host is told about a bad file too
+        allowed.add(str(event["host_email"]).strip().lower())
     used = store.sent_today("gmail-shared")
     left = 0 if used is None else max(0, SHARED_DAILY - used)
     ok, refused = [], []
     for m in emails:
         to = str(m.get("to") or "").strip().lower()
-        why = ("not a guest in the uploaded sheet" if to not in allowed
+        why = ("not a guest or the host in the uploaded sheet" if to not in allowed
                else "daily limit reached" if len(ok) >= left else None)
         if why:
             refused.append({"to": to, "subject": str(m.get("subject") or "")[:300], "ok": False, "error": why})
