@@ -97,8 +97,8 @@ def save_gmail(sid_hash, email, refresh_token):
 
 def get_gmail(sid_hash):
     """-> (email, refresh_token) or None (not connected, or the database is down)."""
-    rows = _run(lambda con: con.run("SELECT email, refresh_token FROM gmail_accounts WHERE sid_hash = :h "
-                                    "AND created_at > now() - interval '7 days'", h=sid_hash))
+    rows = _run(lambda con: con.run("SELECT email, refresh_token FROM gmail_accounts WHERE sid_hash = :h", h=sid_hash))
+    # no age cut-off: Google decides when a token dies (7 days in Testing mode), and r_send drops dead ones
     return tuple(rows[0]) if rows else None
 
 

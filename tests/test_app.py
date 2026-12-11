@@ -513,6 +513,25 @@ class GmailOAuth(unittest.TestCase):
 
 
 
+    def test_expired_gmail_is_explained_and_forgotten(self):
+        import web, store, gmail, mailer
+        saved = (store.get_gmail, store.delete_gmail, store.log_emails, store.sent_today, gmail.sender)
+        gone = []
+        try:
+            store.get_gmail = lambda h: ("host@gmail.com", "rt") if h == store.OWNER else None
+            store.delete_gmail = gone.append
+            store.log_emails = lambda rows: None
+            store.sent_today = lambda via: 0
+            gmail.sender = lambda rt, frm: (lambda to, s, b: {"ok": False, "error": "Gmail: Google 400: Token has been expired or revoked."})
+            body = {"confirm": True, "xlsx_base64": __import__("base64").b64encode((ROOT / "sample.xlsx").read_bytes()).decode(),
+                    "emails": [{"to": "neha.joshi@example.com", "subject": "s", "body": "b"}]}
+            out = web.dispatch("send", "POST", "/api/send", __import__("json").dumps(body).encode(), host="h")[1]
+            self.assertIn("Connect Gmail again", out["results"][0]["error"])
+            self.assertEqual(gone, [store.OWNER])
+        finally:
+            store.get_gmail, store.delete_gmail, store.log_emails, store.sent_today, gmail.sender = saved
+
+
 class GeminiFailures(unittest.TestCase):
     def test_a_failed_read_is_retried_later_not_cached(self):
         calls = []

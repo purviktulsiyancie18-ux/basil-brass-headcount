@@ -89,8 +89,16 @@ def r_send(body, q):
     if via == "gmail-shared" and acct:
         emails, refused = _shared_allowance(body, emails)
     results = mailer.send(emails, gmail.sender(acct[1], acct[0]) if acct else None) if emails else []
+    dead = False
     for r in results:
         r["via"] = via if acct else "resend"
+        err = str(r.get("error") or "")
+        if acct and ("invalid_grant" in err or "expired or revoked" in err):
+            dead, r["error"] = True, "The host's Gmail connection has expired, so nothing was sent. The host needs to click Connect Gmail again."
+        elif not acct and ("testing email" in err or "own email address" in err):
+            r["error"] = "Real sending is off: the host's Gmail isn't connected right now, so nothing was sent. The run, the report and every email are still shown here."
+    if dead:  # forget the dead token so the page shows "not connected" instead of failing again
+        store.delete_gmail(store.OWNER if via == "gmail-shared" else gmail.sid_hash(q["_sid"][0]))
     store.log_emails(results)
     results += refused
     note = (f"Only the first {mailer.MAX_PER_REQUEST} emails are sent per request." if len(body["emails"]) > mailer.MAX_PER_REQUEST else None)

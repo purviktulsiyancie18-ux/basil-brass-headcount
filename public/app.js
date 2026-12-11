@@ -490,7 +490,7 @@ async function loadGmail() {
     ? `<i class="led on"></i><span>Sending as ${esc(S.gmail.email)}</span><button class="linkish" id="gmailOff">Disconnect</button>`
     : S.gmail.shared_from
       ? `<i class="led on"></i><span title="Visitors can email the guests in their sheet from this address">Sends from ${esc(S.gmail.shared_from)} · ${S.gmail.shared_left ?? "?"} left today</span>`
-      : `<i class="led off"></i><a class="linkish" href="/api/oauth_start">Connect Gmail to send</a>`;
+      : `<i class="led off"></i><span title="Runs, reports and emails all work; only real delivery is off">Real email off</span> · <a class="linkish" href="/api/oauth_start" title="For the host: connect the Gmail that sends real emails">Host: connect Gmail</a>`;
   const off = $("#gmailOff");
   if (off) off.onclick = async () => { await api("gmail", { disconnect: true }).catch(() => {}); toast("Gmail disconnected"); loadGmail(); };
 }
