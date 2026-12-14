@@ -2,10 +2,6 @@
   "outputDirectory": "public",
   "functions": {
     "api/*.py": {
-      "maxDuration": 60,
-      "includeFiles": "{*.py,*.xlsx,evals/**,samples/**,tests/**}"
-    },
-    "api/live.py": {
       "maxDuration": 300,
       "includeFiles": "{*.py,*.xlsx,evals/**,samples/**,tests/**}"
     }
