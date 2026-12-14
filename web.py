@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import app  # noqa: E402
 import gmail  # noqa: E402
+import live  # noqa: E402
 import llm  # noqa: E402
 import mailer  # noqa: E402
 import parse  # noqa: E402
@@ -118,7 +119,7 @@ def _forget_dead_token(results, sid_hash):
         store.delete_gmail(sid_hash)
 
 
-SHARED_DAILY = 50  # sends from the owner's Gmail by visitors, all visitors together, rolling 24h
+SHARED_DAILY = 300  # sends from the owner's Gmail by visitors, all visitors together, rolling 24h
 # shortcut: count-then-send, so simultaneous requests can overshoot by up to 10; lock in SQL if abused
 
 
@@ -214,6 +215,21 @@ def r_oauth_callback(body, q):
     if not store.save_gmail(h, email, refresh):
         return _redirect("/?gmail=" + quote("could not save the connection: " + str(store.LAST_ERROR["error"])[:80]) + "#mail")
     return _redirect("/?gmail=connected#mail", gmail.set_cookie(sid, host))
+
+
+def r_live(body, q):
+    """Live RSVPs with real email.
+    POST {"xlsx_base64"} or {"files"}: start (invites go out now). GET ?id=: status. ?op=loop: run the clock."""
+    host, op = q["_host"][0], (q.get("op") or [""])[0]
+    if op == "loop":
+        return 200, live.loop(host)
+    if "xlsx_base64" in body or "files" in body:
+        return live.start(body, host)
+    id_ = (q.get("id") or [""])[0]
+    if not id_:
+        return 400, {"ok": False, "error": 'POST the sheet as {"xlsx_base64": ...} to start, or GET /api/live?id=<id> for status'}
+    out = live.status(id_, host)
+    return (200 if out.get("ok") else 404), out
 
 
 def r_gmail(body, q):
@@ -372,7 +388,7 @@ def r_rubric(body, q):
                  "ms": round((time.time() - t) * 1000)}
 
 
-ROUTES = {"health": r_health, "simulate": r_simulate, "validate": r_validate, "samples": r_samples,
+ROUTES = {"live": r_live, "health": r_health, "simulate": r_simulate, "validate": r_validate, "samples": r_samples,
           "template": r_template, "reader": r_reader, "evals": r_evals, "rubric": r_rubric,
           "send": r_send, "feedback": r_feedback,
           "oauth_start": r_oauth_start, "oauth_callback": r_oauth_callback, "gmail": r_gmail}

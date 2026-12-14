@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS email_log (id serial PRIMARY KEY, created_at timestam
 CREATE TABLE IF NOT EXISTS gmail_accounts (sid_hash text PRIMARY KEY, created_at timestamptz DEFAULT now(),
   email text, refresh_token text);
 ALTER TABLE email_log ADD COLUMN IF NOT EXISTS via text;
+CREATE TABLE IF NOT EXISTS live_events (id text PRIMARY KEY, created_at timestamptz DEFAULT now(),
+  started double precision, event_id text, input jsonb, state jsonb, done boolean DEFAULT false);
+CREATE TABLE IF NOT EXISTS live_seen (msg_id text PRIMARY KEY, created_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS live_lease (name text PRIMARY KEY, until timestamptz);
 """
 LAST_ERROR = {"error": None}
 _READY = {"schema": False}
@@ -114,3 +118,67 @@ def sent_today(via):
     rows = _run(lambda con: con.run("SELECT count(*) FROM email_log WHERE via = :v AND ok "
                                     "AND created_at > now() - interval '1 day'", v=via))
     return rows[0][0] if rows else None
+
+
+# ---------------- live RSVPs ----------------
+LIVE_KEYS = ("id", "started", "event_id", "input", "state", "done")
+
+
+def _live_rows(rows):
+    return [dict(zip(LIVE_KEYS, r)) for r in rows or []]
+
+
+def live_create(id_, started, event_id, input_, state):
+    return _run(lambda con: con.run("INSERT INTO live_events (id, started, event_id, input, state) "
+                                    "VALUES (:i, :s, :e, CAST(:inp AS jsonb), CAST(:st AS jsonb))", i=id_, s=started,
+                                    e=event_id, inp=json.dumps(input_), st=json.dumps(state)) or True)
+
+
+def live_get(id_):
+    rows = _live_rows(_run(lambda con: con.run(f"SELECT {', '.join(LIVE_KEYS)} FROM live_events WHERE id = :i", i=id_)))
+    return rows[0] if rows else None
+
+
+def live_open():
+    """Events still running, newest first; None if the database is down."""
+    rows = _run(lambda con: con.run(f"SELECT {', '.join(LIVE_KEYS)} FROM live_events WHERE NOT done "
+                                    "AND created_at > now() - interval '1 day' ORDER BY started DESC"))
+    return None if rows is None else _live_rows(rows)
+
+
+def live_save(id_, state, done):
+    return _run(lambda con: con.run("UPDATE live_events SET state = CAST(:st AS jsonb), done = :d WHERE id = :i",
+                                    i=id_, st=json.dumps(state), d=done) or True)
+
+
+def live_unseen(ids):
+    """Of these Gmail message ids, the ones not handled yet; None if the database is down."""
+    if not ids:
+        return []
+    rows = _run(lambda con: con.run("SELECT msg_id FROM live_seen WHERE msg_id = ANY(CAST(:m AS text[]))", m=list(ids)))
+    return None if rows is None else [i for i in ids if i not in {r[0] for r in rows}]
+
+
+def live_mark_seen(ids):
+    def f(con):
+        for m in ids:
+            con.run("INSERT INTO live_seen (msg_id) VALUES (:m) ON CONFLICT DO NOTHING", m=m)
+        return True
+    return _run(f) if ids else True
+
+
+def lease_take(seconds):
+    """One ticker at a time across all serverless instances. True if this caller now holds the lease."""
+    rows = _run(lambda con: con.run(
+        "INSERT INTO live_lease (name, until) VALUES ('tick', now() + make_interval(secs => :s)) "
+        "ON CONFLICT (name) DO UPDATE SET until = EXCLUDED.until WHERE live_lease.until < now() RETURNING name", s=seconds))
+    return bool(rows)
+
+
+def lease_release():
+    return _run(lambda con: con.run("UPDATE live_lease SET until = now() - interval '1 second' WHERE name = 'tick'") or True)
+
+
+def lease_free():
+    rows = _run(lambda con: con.run("SELECT until < now() FROM live_lease WHERE name = 'tick'"))
+    return rows is not None and (not rows or rows[0][0])

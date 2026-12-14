@@ -76,7 +76,7 @@ class Event:
             self.close(self.close_at)
 
     # ---------- inbound ----------
-    def receive(self, sender, text, at):
+    def receive(self, sender, text, at, parsed=None):
         at = max(float(at), 0.0)
         self.advance(at, inclusive=False)  # a reply landing exactly at reminder time beats the reminder
         addr = parseaddr(str(sender or ""))[1].strip().lower() or str(sender or "").strip().lower()
@@ -89,7 +89,7 @@ class Event:
         if self.closed:
             self.log.append({"at": at, "ignored": "after close", "guest_id": g["guest_id"]})
             return {"ok": False, "reason": "RSVP window closed"}
-        p = parse.parse(text)
+        p = parsed or parse.parse(text)  # live runs replay stored reads, so a rebuild never re-asks the LLM
         g["replies"].append({"at": at, "text": str(text)[:2000], "parsed": p})
         if p.get("optout"):
             g["stopped"] = True

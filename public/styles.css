@@ -371,3 +371,7 @@ details.fails summary { cursor: pointer; font-size: 13.5px; color: var(--accent-
 .send-real { margin-top: 10px; }
 .send-real input { max-width: 320px; }
 .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; }
+
+.live-box { display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+.live-box .btn { flex: none; }
+.banner.info { background: var(--sky-soft); border-color: color-mix(in srgb, var(--sky) 25%, transparent); color: var(--sky); }

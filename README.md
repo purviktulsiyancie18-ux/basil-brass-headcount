@@ -6,11 +6,19 @@ The host uploads one event's roster (.xlsx). The app emails every guest, chases 
 
 **https://basil-brass-headcount-purvik.vercel.app** (no login). Demo video: `/demo.mp4`.
 
-- Upload the template (or pick a sample), type any guest replies, press **Run event**.
-- When the run closes, the host named in the Event sheet **really receives** the `[EV-xx] Final headcount` email and any `[EV-xx] ESCALATION [Gxxx]` emails, sent from the site owner's Gmail. If the file is broken, the host instead gets one email listing what's wrong, and no guest is emailed.
-- Placeholder hosts (`@example.com`, `.test`, `.invalid`) are not emailed; the page says so. Put your own address in `host_email` to receive the report.
-- Guests are never emailed by a run (the replies are simulated on the page); each guest email has a **Send for real** button. Real sends are limited to addresses in the uploaded sheet, 50 per day in total, and the same run isn't emailed twice within 10 minutes.
-- `POST /api/simulate` does the same for scripts; add `"deliver": false` to skip the real host email.
+### Live RSVPs (real emails, real clock)
+1. Upload a sheet whose Guests have real email addresses, then press **Start live RSVPs**.
+2. Every guest gets the `[EV-xx] You're invited` email at once, from the site owner's Gmail.
+3. Guests simply **reply to that email**. `live.py` reads new mail from the Gmail inbox (`gmail.recent_ids` / `gmail.read_message`), strips the quoted invitation (`gmail.reply_text`), reads the reply with Gemini + the rules guard (`parse.py`) and records it. The page shows each reply and how it was read within ~10 seconds.
+4. On the real clock (minutes after upload): one clarification for a "maybe", reminders every `reminder_gap_minutes` to the silent (two at most), nothing more to anyone who declined or asked to stop, waitlist notices, `ESCALATION [Gxxx]` for a silent VIP, and `Final headcount` to the host at `rsvp_window_minutes`. Each email is sent once.
+5. A broken sheet emails nobody but the host, with the list of problems.
+
+How the clock runs on serverless: each event is stored in Neon; a ticker rebuilds it from its stored replies every 10 s and sends what has come due. The ticker is a self-renewing Vercel function (one at a time, via a lease row); any page poll or new upload restarts it if it ever stops. Limits: window ≤ 180 min, ≤ 120 guests, 300 emails a day in total, placeholder addresses (`@example.com`) are never emailed.
+
+API: `POST /api/live` with `{"xlsx_base64": ...}` starts a run (201 with its `id`); `GET /api/live?id=<id>` returns guests, replies read, emails sent and the final report.
+
+### Simulation (instant, on the page)
+**Run the event** plays the whole window instantly with replies you type, and shows every email. Only the host's report is emailed for real (when the host address is real); add `"deliver": false` to `POST /api/simulate` to skip that.
 
 ## Run
 
@@ -19,7 +27,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python app.py validate sample.xlsx
 .venv/bin/python app.py run sample.xlsx replies.json      # whole event in one go, JSON out
 .venv/bin/python app.py serve --port 8000                 # upload page + HTTP API, real-time clock
-.venv/bin/python -m unittest discover -s tests -v         # 60 end-to-end + edge-case tests
+.venv/bin/python -m unittest discover -s tests -v         # 64 end-to-end + edge-case tests
 .venv/bin/python evals/run_evals.py                        # reply-reader eval (tuning set)
 .venv/bin/python evals/run_evals.py evals/heldout_cases.json   # held-out set, written blind
 ```

@@ -77,6 +77,7 @@ curl -s ${location.origin}/api/simulate -H 'Content-Type: application/json' \\
     $("#readerChip").innerHTML = `<i class="led ${on ? "on" : "off"}"></i><span>${on ? "Gemini reader on" : "Rules reader (no model key)"}</span>`;
     if (!on) { const r = $("input[name=reader][value=llm]"); r.disabled = true; $("input[name=reader][value=rules]").checked = true; }
     loadFeedback(); loadGmail();
+    if (store.get("bb.live", null)) api(`live?id=${encodeURIComponent(store.get("bb.live", ""))}`).then((st) => st.ok && showLive(st)).catch(() => {});
   } catch (e) { $("#readerChip").innerHTML = `<i class="led off"></i><span>Server unreachable</span>`; }
   try {
     S.cases = (await api("samples")).cases;
@@ -164,10 +165,65 @@ function renderRoster(sampleCase) {
     h += `<div class="table-wrap"><table class="tbl"><thead><tr><th>ID</th><th>Name</th><th>Email</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     if (r.guests.length > 6) h += `<p class="hint" style="margin-top:8px">+ ${r.guests.length - 6} more guests</p>`;
   }
+  if (r.ok) h += liveBox(r);
   $("#rosterView").innerHTML = h;
+  const lb = $("#liveBtn"); if (lb) lb.onclick = startLive;
   $("#guestList").innerHTML = r.guests.map((g) => `<option value="${esc(g.email)}">${esc(g.guest_id)} · ${esc(g.name)}</option>`).join("");
   const win = ev.rsvp_window_minutes;
   $("#replyHint").innerHTML = `Simulate what guests email back. <b>Minute</b> = minutes after upload${win ? `; the window closes at <b>minute ${esc(win)}</b>` : ""}. Guests who never appear here stay silent and get reminders.`;
+}
+
+// ------------------------------------------------------------ live RSVPs (real email, real clock)
+const PLACEHOLDER = /@(?:[^@]*\.)?(?:example\.(?:com|org|net)|test|invalid|localhost|example)$/i;
+function liveBox(r) {
+  const ev = r.event, real = r.guests.filter((g) => !PLACEHOLDER.test(g.email));
+  const sender = S.gmail?.shared_from;
+  const why = !sender ? "Real email is off right now (the sender Gmail isn't connected), so use Run the event below to simulate."
+    : !real.length ? "Every guest address here is an example address, so there is no one to email. Put real addresses in the Guests sheet to run it live, or simulate below."
+    : ev.rsvp_window_minutes > 180 ? "The RSVP window is over 180 minutes; a live run needs 180 or less." : "";
+  return `<div class="alert ${why ? "info" : "ok"} live-box"><div><b>Run it for real: live RSVPs</b>
+    ${why ? esc(why) : `Emails ${real.length} guest${real.length > 1 ? "s" : ""} now from ${esc(sender)}. Guests just reply to the email; the agent reads each reply from the inbox. Reminders go out every ${esc(ev.reminder_gap_minutes)} min to anyone silent (two at most), and <b>${esc(ev.host_email)}</b> gets the Final headcount at minute ${esc(ev.rsvp_window_minutes)}.`}</div>
+    <button class="btn primary" id="liveBtn" type="button" ${why ? "disabled" : ""}>Start live RSVPs</button></div>`;
+}
+
+async function startLive() {
+  const n = S.roster.guests.filter((g) => !PLACEHOLDER.test(g.email)).length;
+  if (!confirm(`Email ${n} real guest${n > 1 ? "s" : ""} now from ${S.gmail.shared_from}? This sends real invitations.`)) return;
+  const btn = $("#liveBtn"); busy(btn, true);
+  try {
+    const out = await api("live", S.rosterIn);
+    if (!out.ok) throw new Error((out.errors || [out.error]).join(" "));
+    store.set("bb.live", out.id); showLive(out);
+    toast("Invitations sent. Replies are read automatically.");
+  } catch (e) { toast(e.message); $("#live").hidden = false; $("#live").innerHTML = `<div class="alert err"><b>Live run not started</b>${esc(e.message)}</div>`; }
+  busy(btn, false);
+}
+
+function showLive(st) {
+  const el = $("#live"); el.hidden = false;
+  clearTimeout(showLive._t);
+  if (!st.ok) { el.innerHTML = `<div class="alert err"><b>Live run</b>${esc(st.error || (st.errors || []).join(" "))}</div>`; return; }
+  const sent = st.emails.filter((m) => m.ok), when = (m) => `min ${Number(m).toFixed(1)}`;
+  const state = st.done ? "Finished" : st.closed ? "Window closed · listening for host corrections" : `Live · minute ${st.minute} of ${st.close_at}`;
+  el.innerHTML = `
+    <div class="banner ${st.closed ? "ok" : "info"}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <div><b>${esc(st.event.event_id)} · ${state}</b><small>Run ${esc(st.id)} · from ${esc(st.sender || "?")} · ${sent.length} emails sent · ${st.replies.length} repl${st.replies.length === 1 ? "y" : "ies"} read${st.next_minute != null && !st.closed ? ` · next step at minute ${st.next_minute}` : ""} · updates every 10 s</small></div></div>
+    ${st.inbox_error ? `<div class="alert warn"><b>Replies</b>${esc(st.inbox_error)}</div>` : ""}
+    ${st.error ? `<div class="alert warn"><b>Heads up</b>${esc(st.error)}</div>` : ""}
+    <div class="grid-2">
+      <article class="card"><header class="card-h"><div><h2>Guests</h2></div></header>
+        <div class="table-wrap"><table class="tbl"><thead><tr><th>ID</th><th>Email</th><th>Now</th></tr></thead><tbody>
+        ${st.guests.map((g) => `<tr><td class="mono">${esc(g.guest_id)} ${g.vip ? '<span class="pill vip">VIP</span>' : ""}</td><td class="trunc">${esc(g.email)}</td><td>${esc(g.status || g.state)}${g.plus_ones ? ` +${g.plus_ones}` : ""}${Object.keys(g.dietary || {}).length ? ` · ${esc(Object.keys(g.dietary).join(", "))}` : ""}</td></tr>`).join("")}
+        </tbody></table></div>
+        <h3 style="margin-top:14px">Replies read from the inbox</h3>
+        ${st.replies.length ? `<ul class="notes">${st.replies.map((r) => `<li><b>${esc(r.from)}</b> · ${when(r.at)}: “${esc(r.text)}” ${r.parsed ? `→ <b>${esc(r.parsed.intent)}</b>${r.parsed.plus_ones ? ` +${r.parsed.plus_ones}` : ""}${Object.keys(r.parsed.dietary || {}).length ? `, ${esc(Object.keys(r.parsed.dietary).join(", "))}` : ""}` : "→ host message"}</li>`).join("")}</ul>` : `<p class="hint">None yet. Reply to the invitation from a guest's inbox; it shows up here within about 10 seconds.</p>`}
+      </article>
+      <article class="card"><header class="card-h"><div><h2>Emails sent for real</h2></div></header>
+        <ul class="notes">${st.emails.map((m) => `<li>${when(m.at)} · <b>${esc(m.subject)}</b> → ${esc(m.to)} ${m.ok ? "✓" : `<span class="hint">(${esc(m.skipped || m.error || "not sent")})</span>`}</li>`).join("") || "<li>None yet</li>"}</ul>
+        ${st.final ? `<h3 style="margin-top:14px">Final headcount (sent to ${esc(st.event.host_email)})</h3><pre class="code">${esc(st.final.lines.join("\n"))}\n\nTotal headcount: ${st.final.total}</pre>` : ""}
+      </article>
+    </div>`;
+  if (!st.done) showLive._t = setTimeout(async () => { try { showLive(await api(`live?id=${encodeURIComponent(st.id)}`)); } catch { showLive(st); } }, 10000);
 }
 
 // ------------------------------------------------------------ replies

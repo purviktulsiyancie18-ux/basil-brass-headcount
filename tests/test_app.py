@@ -590,6 +590,103 @@ class HostDelivery(unittest.TestCase):
         self.assertNotIn("host_delivery", out); self.assertEqual(self.sent, [])
 
 
+
+class LiveRun(unittest.TestCase):
+    """Real-clock run against a fake Gmail inbox and a fake Neon: invites, a reply read from email, the final report."""
+
+    def setUp(self):
+        import json, types, live, store, gmail, llm
+        llm.set_enabled(False)
+        self.clock, self.rows, self.seen, self.sent, self.inbox = [1_000_000.0], {}, set(), [], []
+        cp = lambda r: json.loads(json.dumps(r))
+        fake_store = dict(
+            live_create=lambda i, st, e, inp, state: self.rows.__setitem__(i, {"id": i, "started": st, "event_id": e, "input": inp, "state": state, "done": False}) or True,
+            live_get=lambda i: cp(self.rows[i]) if i in self.rows else None,
+            live_open=lambda: [cp(r) for r in self.rows.values() if not r["done"]],
+            live_save=lambda i, state, done: self.rows[i].update(state=cp(state), done=done) or True,
+            live_unseen=lambda ids: [i for i in ids if i not in self.seen],
+            live_mark_seen=lambda ids: self.seen.update(ids) or True,
+            lease_take=lambda s: True, lease_release=lambda: True, lease_free=lambda: False,
+            get_gmail=lambda h: ("owner@gmail.com", "rt") if h == store.OWNER else None,
+            sent_today=lambda via: 0, log_emails=lambda rows: None, delete_gmail=lambda h: True)
+        self.saved = {k: getattr(store, k) for k in fake_store}
+        for k, v in fake_store.items():
+            setattr(store, k, v)
+        self.gsaved = (gmail.configured, gmail.sender, gmail.access_token, gmail.recent_ids, gmail.read_message, live.kick, live.time)
+        gmail.configured = lambda: True
+        gmail.access_token = lambda rt: "tok"
+
+        def sender(rt, frm):
+            def one(to, subject, body):
+                self.sent.append((to, subject, body))
+                return {"ok": True, "id": f"s{len(self.sent)}", "thread": f"t-{to}"}
+            return one
+        gmail.sender = sender
+        gmail.recent_ids = lambda tok, q, limit=50: [(m["id"], m["thread"]) for m in reversed(self.inbox)]
+        gmail.read_message = lambda tok, i, full=False: {**next(m for m in self.inbox if m["id"] == i),
+                                                         "text": gmail.reply_text(next(m for m in self.inbox if m["id"] == i)["raw"])}
+        live.kick = lambda host="": None
+        live.time = types.SimpleNamespace(time=lambda: self.clock[0], sleep=lambda s: None)
+
+    def tearDown(self):
+        import store, gmail, live
+        for k, v in self.saved.items():
+            setattr(store, k, v)
+        gmail.configured, gmail.sender, gmail.access_token, gmail.recent_ids, gmail.read_message, live.kick, live.time = self.gsaved
+
+    def _sheet(self, guest="neha@realco.in", host="boss@realco.in"):
+        import base64
+        wb = openpyxl.load_workbook(ROOT / "sample.xlsx")
+        wb["Guests"]["C2"], wb["Event"]["D2"] = guest, host
+        buf = io.BytesIO(); wb.save(buf)
+        return {"xlsx_base64": base64.b64encode(buf.getvalue()).decode()}
+
+    def test_invite_reply_by_email_then_final(self):
+        import live
+        code, out = live.start(self._sheet())
+        self.assertEqual(code, 201, out)
+        self.assertEqual([(t, s) for t, s, _ in self.sent], [("neha@realco.in", "[EV-01] You're invited: Annual Client Dinner - please RSVP")])
+        self.clock[0] += 5 * 60  # minute 5: Neha replies by email, quoting the invitation underneath
+        self.inbox.append({"id": "m1", "thread": "t-neha@realco.in", "from": "neha@realco.in", "subject": "Re: [EV-01] You're invited",
+                           "time": self.clock[0], "raw": "Yes, coming with my wife. She's vegetarian.\n\nOn Mon, 14 Dec, Owner <owner@gmail.com> wrote:\n> 1. Will you be attending? (yes / no)\n> vegan, Jain"})
+        live.tick()
+        st = live.status(out["id"])
+        self.assertEqual(st["replies"][0]["text"], "Yes, coming with my wife. She's vegetarian.")
+        self.assertEqual((st["guests"][0]["state"], st["guests"][0]["plus_ones"]), ("yes", 1))
+        self.clock[0] += 41 * 60  # minute 46: window (45) has closed
+        live.tick(); live.tick()  # the second tick must not resend anything
+        final = [b for t, s, b in self.sent if s == "[EV-01] Final headcount"]
+        self.assertEqual(len(final), 1)
+        self.assertIn("G001 | ATTENDING | 2", final[0]); self.assertIn("vegetarian: 1", final[0])
+        self.assertEqual(len(self.sent), 2)  # invite + final: she replied before the reminder, VIP answered so no escalation
+
+    def test_silent_vip_gets_reminders_and_escalation(self):
+        import live
+        live.start(self._sheet())
+        for minute in (16, 31, 46):
+            self.clock[0] = 1_000_000.0 + minute * 60
+            live.tick()
+        subjects = [s for _, s, _ in self.sent]
+        self.assertEqual(sum("Reminder" in s for s in subjects), 2)
+        self.assertIn("[EV-01] ESCALATION [G001]", subjects)
+        self.assertIn("G001 | NO_REPLY | 0", [b for _, s, b in self.sent if s.endswith("Final headcount")][0])
+
+    def test_placeholder_only_sheet_is_refused_and_bad_sheet_tells_host(self):
+        import live
+        code, out = live.start(self._sheet(guest="neha@example.com"))
+        self.assertEqual((code, self.sent), (422, []))
+        self.assertIn("placeholder", out["errors"][0])
+        code, out = live.start(self._sheet(guest=None))
+        self.assertEqual(code, 422)
+        self.assertEqual([t for t, _, _ in self.sent], ["boss@realco.in"])
+
+    def test_reply_text_drops_quotes_and_signatures(self):
+        import gmail
+        self.assertEqual(gmail.reply_text("No, sorry\r\n\r\nOn Tue, Dec 15, 2026 at 9:00 AM Basil\r\n<x@y.com> wrote:\r\n> yes / no"), "No, sorry")
+        self.assertEqual(gmail.reply_text("Maybe\n--\nRavi\nCEO"), "Maybe")
+        self.assertEqual(gmail.reply_text("yes 2 of us\n-----Original Message-----\nFrom: a"), "yes 2 of us")
+
+
 class GeminiFailures(unittest.TestCase):
     def test_a_failed_read_is_retried_later_not_cached(self):
         calls = []
