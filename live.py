@@ -171,7 +171,7 @@ def tick():
     try:
         read_inbox(acct, rows, token)
     except RuntimeError as ex:
-        inbox_error = (f"Can't read replies yet: {ex}. The site owner needs to reconnect Gmail (with read access)."
+        inbox_error = (f"Can't read replies yet ({str(ex).rstrip('.')}). The site owner needs to reconnect Gmail (with read access)."
                        if "403" in str(ex) or "insufficient" in str(ex).lower() else f"Couldn't read the inbox this time: {ex}")
     budget, open_ = min(PER_TICK, daily_left()), 0
     send_one = gmail.sender(acct[1], acct[0])

@@ -208,7 +208,7 @@ function showLive(st) {
   el.innerHTML = `
     <div class="banner ${st.closed ? "ok" : "info"}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
       <div><b>${esc(st.event.event_id)} · ${state}</b><small>Run ${esc(st.id)} · from ${esc(st.sender || "?")} · ${sent.length} emails sent · ${st.replies.length} repl${st.replies.length === 1 ? "y" : "ies"} read${st.next_minute != null && !st.closed ? ` · next step at minute ${st.next_minute}` : ""} · updates every 10 s</small></div></div>
-    ${st.inbox_error ? `<div class="alert warn"><b>Replies</b>${esc(st.inbox_error)}</div>` : ""}
+    ${st.inbox_error ? `<div class="alert warn"><b>Replies</b>${esc(st.inbox_error)} <a class="linkish" href="/api/oauth_start">Reconnect Gmail</a></div>` : ""}
     ${st.error ? `<div class="alert warn"><b>Heads up</b>${esc(st.error)}</div>` : ""}
     <div class="grid-2">
       <article class="card"><header class="card-h"><div><h2>Guests</h2></div></header>
@@ -555,7 +555,7 @@ async function loadGmail() {
   c.innerHTML = S.gmail.connected
     ? `<i class="led on"></i><span>Sending as ${esc(S.gmail.email)}</span><button class="linkish" id="gmailOff">Disconnect</button>`
     : S.gmail.shared_from
-      ? `<i class="led on"></i><span title="Visitors can email the guests in their sheet from this address">Sends from ${esc(S.gmail.shared_from)} · ${S.gmail.shared_left ?? "?"} left today</span>`
+      ? `<i class="led on"></i><span title="Visitors can email the guests in their sheet from this address">Sends from ${esc(S.gmail.shared_from)} · ${S.gmail.shared_left ?? "?"} left today</span> · <a class="linkish" href="/api/oauth_start" title="For the site owner: sign in again to renew the connection or grant read access for replies">Owner: reconnect</a>`
       : `<i class="led off"></i><span title="Runs, reports and emails all work; only real delivery is off">Real email off</span> · <a class="linkish" href="/api/oauth_start" title="For the host: connect the Gmail that sends real emails">Host: connect Gmail</a>`;
   const off = $("#gmailOff");
   if (off) off.onclick = async () => { await api("gmail", { disconnect: true }).catch(() => {}); toast("Gmail disconnected"); loadGmail(); };
